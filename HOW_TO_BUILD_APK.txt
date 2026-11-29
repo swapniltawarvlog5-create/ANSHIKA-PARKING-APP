@@ -1,0 +1,21 @@
+ANSHIKA ENTERPRISES - ANDROID APP PROJECT (APK BUILD GUIDE)
+===========================================================
+
+What's Inside This Project:
+- Complete Kotlin Android WebView App (MainActivity.kt) with native Camera, Gallery upload, and localStorage persistence enabled.
+- Your exact "Anshika Parking" App Icon pre-generated in all Android resolutions (mdpi, hdpi, xhdpi, xxhdpi, xxxhdpi).
+- Your complete Vehicle IN / OUT Parking App bundled at app/src/main/assets/index.html.
+- Automatic GitHub Actions workflow (.github/workflows/build-apk.yml) to build a shareable APK in the cloud without needing Android Studio!
+
+METHOD 1: Build APK with Android Studio (PC / Laptop)
+1. Extract this ZIP folder.
+2. Open Android Studio -> File -> Open -> select the "AnshikaParkingAndroid" folder.
+3. Wait 1-2 minutes for Gradle sync to finish.
+4. Click: Build -> Build Bundle(s) / APK(s) -> Build APK(s).
+5. Find your APK at: app/build/outputs/apk/debug/app-debug.apk
+6. Share app-debug.apk directly on WhatsApp and install on any Android phone!
+
+METHOD 2: Build APK Online Without PC / Android Studio (Free via GitHub)
+1. Create a free repository on GitHub and upload the extracted files inside "AnshikaParkingAndroid".
+2. Go to the "Actions" tab in your GitHub repository -> click "Build Anshika Parking Android APK" -> "Run workflow".
+3. In ~2 minutes, download "Anshika-Parking-Android-APK" (contains app-debug.apk) and share it anywhere!
