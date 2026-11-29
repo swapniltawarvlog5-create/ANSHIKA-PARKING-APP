@@ -67,16 +67,18 @@ class MainActivity : AppCompatActivity() {
 
         webView.webViewClient = WebViewClient()
         webView.webChromeClient = object : WebChromeClient() {
-            override fun onPermissionRequest(request: PermissionRequest) {
-                runOnUiThread {
-                    request.grant(request.resources)
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                request?.let {
+                    runOnUiThread {
+                        it.grant(it.resources)
+                    }
                 }
             }
 
             override fun onShowFileChooser(
                 webView: WebView?,
-                filePathCallback: ValueCallback<Array<Uri>>,
-                fileChooserParams: FileChooserParams
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
             ): Boolean {
                 fileUploadCallback?.onReceiveValue(null)
                 fileUploadCallback = filePathCallback
@@ -121,7 +123,7 @@ class MainActivity : AppCompatActivity() {
         return try {
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
             val photoFile = File.createTempFile("VEHICLE_${stamp}_", ".jpg", cacheDir)
-            FileProvider.getUriForFile(this, "${applicationId}.fileprovider", photoFile)
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", photoFile)
         } catch (e: Exception) {
             null
         }
