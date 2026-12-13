@@ -1,11 +1,14 @@
 package com.anshikaenterprises.parking
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Base64
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
@@ -23,8 +26,11 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Native Android plate recognizer powered by Google ML Kit Text Recognition
- * with multi-pass contrast/crop preprocessing and optional Gemini Vision fallback.
+ * Native Android plate recognizer:
+ * 1. PRIMARY (when online & API key configured): Gemini 2.5 Flash Vision API
+ *    (`gemini-2.5-flash`, `thinkingBudget: 0`, `temperature: 0`).
+ * 2. FALLBACK (when offline, no key, or API error): On-device Google ML Kit Text Recognition
+ *    with multi-pass contrast/crop preprocessing + [IndianPlateParser].
  */
 object NativePlateRecognizer {
 
@@ -38,7 +44,21 @@ object NativePlateRecognizer {
         val source: String
     )
 
+    fun isNetworkAvailable(context: Context): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun recognizeFromDataUrl(
+        context: Context,
         dataUrl: String,
         geminiApiKey: String = "",
         parkedPlates: List<String> = emptyList()
@@ -50,7 +70,17 @@ object NativePlateRecognizer {
         var bestResult = IndianPlateParser.ParseResult("", 0, "")
 
         try {
-            // Pass 1: Full image (upscaled if small for crisp small bike plate characters)
+            // 1. PRIMARY: Gemini 2.5 Flash Vision API when internet is available and key is set
+            val cleanGeminiKey = geminiApiKey.trim()
+            if (cleanGeminiKey.isNotEmpty() && isNetworkAvailable(context)) {
+                val geminiRes = recognizeWithGeminiVision(original, cleanGeminiKey, parkedPlates)
+                if (geminiRes.plate.isNotEmpty()) {
+                    return geminiRes
+                }
+            }
+
+            // 2. FALLBACK: Multi-pass on-device Google ML Kit + IndianPlateParser
+            // Pass 1: Full image (upscaled if small for crisp bike plate characters)
             val pass1Bmp = ensureReasonableSize(original, minLongSide = 1100, maxLongSide = 1800)
             val pass1Res = runMlKitPass(pass1Bmp, parkedPlates)
             if (pass1Bmp !== original) pass1Bmp.recycle()
@@ -83,7 +113,7 @@ object NativePlateRecognizer {
                 if (pass3Res.score > bestResult.score) bestResult = pass3Res
             }
 
-            // Check combined raw text across passes if individual passes got partial fragments
+            // Combined raw text check if individual passes returned fragments
             if (bestResult.plate.isEmpty() && rawLogs.isNotEmpty()) {
                 val combined = rawLogs.joinToString("\n")
                 val parsedCombined = IndianPlateParser.parseFromRawText(combined, parkedPlates)
@@ -92,26 +122,12 @@ object NativePlateRecognizer {
                 }
             }
 
-            if (bestResult.plate.isNotEmpty() && bestResult.score >= 45) {
+            if (bestResult.plate.isNotEmpty()) {
                 return RecognitionOutput(
                     plate = bestResult.plate,
                     rawText = bestResult.rawText,
                     source = "mlkit"
                 )
-            }
-
-            // Pass 4 (Optional): Gemini Vision fallback for severely stylized / dirty / angled plates
-            val cleanGeminiKey = geminiApiKey.trim()
-            if (cleanGeminiKey.isNotEmpty()) {
-                val geminiRes = recognizeWithGeminiVision(original, cleanGeminiKey, parkedPlates)
-                if (geminiRes.plate.isNotEmpty()) {
-                    return geminiRes
-                }
-            }
-
-            // Last-chance unique 4-digit parked match if bestResult had a score=40 fallback
-            if (bestResult.plate.isNotEmpty()) {
-                return RecognitionOutput(bestResult.plate, bestResult.rawText, "mlkit")
             }
 
             return RecognitionOutput("", rawLogs.firstOrNull() ?: "", "none")
@@ -154,74 +170,72 @@ object NativePlateRecognizer {
         if (resized !== bitmap) resized.recycle()
 
         val base64Jpeg = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
-        val models = listOf("gemini-2.5-flash", "gemini-2.0-flash")
-
-        for (model in models) {
-            var conn: HttpURLConnection? = null
-            try {
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
-                conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 8000
-                    readTimeout = 12000
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json")
-                    setRequestProperty("x-goog-api-key", apiKey)
-                }
-
-                val prompt = "Extract ONLY the Indian vehicle license plate registration number from this photo. " +
-                    "Ignore 'IND' and ignore any dealer/shop/brand names or phone numbers. " +
-                    "If it is a 2-line bike plate, join it into one standard uppercase string like 'MH 27 EB 1343' or 'MH 27 AG 5946'. " +
-                    "Reply with ONLY the plate number or NONE."
-
-                val payload = JSONObject().apply {
-                    put("contents", JSONArray().put(JSONObject().apply {
-                        put("parts", JSONArray()
-                            .put(JSONObject().put("text", prompt))
-                            .put(JSONObject().put("inline_data", JSONObject().apply {
-                                put("mime_type", "image/jpeg")
-                                put("data", base64Jpeg)
-                            }))
-                        )
-                    }))
-                    put("generationConfig", JSONObject().apply {
-                        put("temperature", 0.0)
-                        put("maxOutputTokens", 32)
-                    })
-                }
-
-                conn.outputStream.use { os ->
-                    os.write(payload.toString().toByteArray(Charsets.UTF_8))
-                }
-
-                val code = conn.responseCode
-                if (code in 200..299) {
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    val json = JSONObject(body)
-                    val text = json.optJSONArray("candidates")
-                        ?.optJSONObject(0)
-                        ?.optJSONObject("content")
-                        ?.optJSONArray("parts")
-                        ?.optJSONObject(0)
-                        ?.optString("text", "")
-                        ?.trim()
-                        ?: ""
-
-                    if (text.isNotEmpty() && !text.equals("NONE", ignoreCase = true)) {
-                        val parsed = IndianPlateParser.parseFromRawText(text, parkedPlates)
-                        if (parsed.isNotEmpty()) {
-                            return RecognitionOutput(parsed, text, "gemini")
-                        }
-                    }
-                    return RecognitionOutput("", text, "none")
-                } else if (code != 404) {
-                    break
-                }
-            } catch (_: Exception) {
-                // Network/timeout error - continue cleanly
-            } finally {
-                conn?.disconnect()
+        var conn: HttpURLConnection? = null
+        try {
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 6000
+                readTimeout = 10000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("x-goog-api-key", apiKey)
             }
+
+            val prompt = "Read ONLY the Indian vehicle registration number plate from this image. " +
+                "Ignore 'IND', vertical laser serials, dealer/shop/brand names, and phone numbers. " +
+                "Combine 2-line bike plates into one uppercase line (e.g., 'MH 27 CF 8859', 'MH 27 AG 5946'). " +
+                "Standard Indian state plates have ONLY 1 or 2 series letters after the 2-digit district code (never 3 letters, except BH series like '22 BH 1234 AA'). " +
+                "Do not mistake a mounting bolt or slash between characters for a letter. " +
+                "Reply with ONLY the plate number or NONE."
+
+            val payload = JSONObject().apply {
+                put("contents", JSONArray().put(JSONObject().apply {
+                    put("parts", JSONArray()
+                        .put(JSONObject().put("text", prompt))
+                        .put(JSONObject().put("inline_data", JSONObject().apply {
+                            put("mime_type", "image/jpeg")
+                            put("data", base64Jpeg)
+                        }))
+                    )
+                }))
+                put("generationConfig", JSONObject().apply {
+                    put("temperature", 0.0)
+                    put("maxOutputTokens", 32)
+                    put("thinkingConfig", JSONObject().apply {
+                        put("thinkingBudget", 0)
+                    })
+                })
+            }
+
+            conn.outputStream.use { os ->
+                os.write(payload.toString().toByteArray(Charsets.UTF_8))
+            }
+
+            val code = conn.responseCode
+            if (code in 200..299) {
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val json = JSONObject(body)
+                val text = json.optJSONArray("candidates")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("content")
+                    ?.optJSONArray("parts")
+                    ?.optJSONObject(0)
+                    ?.optString("text", "")
+                    ?.trim()
+                    ?: ""
+
+                if (text.isNotEmpty() && !text.equals("NONE", ignoreCase = true)) {
+                    val parsed = IndianPlateParser.parseFromRawText(text, parkedPlates)
+                    if (parsed.isNotEmpty()) {
+                        return RecognitionOutput(parsed, text, "gemini")
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Network/API error - caller falls back to ML Kit
+        } finally {
+            conn?.disconnect()
         }
         return RecognitionOutput("", "", "none")
     }

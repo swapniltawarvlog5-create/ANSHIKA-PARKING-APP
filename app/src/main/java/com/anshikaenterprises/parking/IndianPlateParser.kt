@@ -9,13 +9,12 @@ import kotlin.math.min
 /**
  * Smart Indian RTO Vehicle Number Plate Parser.
  *
- * Handles:
- * - Standard 1-line plates (Car/SUV/Auto/Tempo/Bus): e.g. MH 27 AG 5946
- * - 2-line and 3-line Bike/Scooter plates: e.g. Line 1 "MH 27 E", Line 2 "B 1343" -> MH 27 EB 1343
- * - Bharat (BH) series plates: e.g. 22 BH 1234 AA
- * - Fancy/stylized fonts via position-aware letter/digit normalization and fuzzy state repair
- * - Stripping "IND" hologram strip, dealer shop names, vehicle brands, and phone numbers
- * - Spatial bounding-box stitching and height/centrality scoring from ML Kit Vision Text
+ * Rules enforced:
+ * - Standard Indian state RTO plates have ONLY 1 or 2 series letters after district digits
+ *   (e.g., MH 27 CF 8859, MH 27 AG 5946), NEVER 3 letters.
+ * - Bharat (BH) series plates follow YY BH NNNN LL (e.g., 22 BH 1234 AA).
+ * - Filters out tiny text (< 35% of main plate height), vertical text on the left ("IND" /
+ *   laser serial like "AA..."), mounting bolts/slashes, dealer shop names, and phone numbers.
  */
 object IndianPlateParser {
 
@@ -28,15 +27,15 @@ object IndianPlateParser {
 
     private val STATE_TYPO_MAP = mapOf(
         "WH" to "MH", "NH" to "MH", "AH" to "MH", "HH" to "MH",
-        "M4" to "MH", "M1" to "MH", "MI" to "MH",
+        "M4" to "MH", "M1" to "MH", "MI" to "MH", "H4" to "MH",
         "6J" to "GJ", "CJ" to "GJ", "G1" to "GJ",
         "K4" to "KA", "D1" to "DL", "0L" to "DL", "OL" to "DL",
         "0D" to "OD", "8R" to "BR", "R1" to "RJ", "T1" to "TN",
-        "5K" to "SK", "U8" to "UP", "H4" to "MH"
+        "5K" to "SK", "U8" to "UP"
     )
 
     private val NOISE_WORDS = setOf(
-        "IND", "1ND", "LND", "IHD", "IN0", "INDIA", "BHARAT",
+        "IND", "1ND", "LND", "IHD", "IN0", "ND", "INDIA", "BHARAT",
         "HONDA", "HUMDA", "HURDA", "HAAN", "HERO", "BAJAJ", "TVS", "SUZUKI",
         "YAMAHA", "ACTIVA", "ROYAL", "ENFIELD", "MARUTI", "TATA", "HYUNDAI",
         "MAHINDRA", "KIA", "TOYOTA", "MG", "SKODA", "VOLKSWAGEN", "RENAULT",
@@ -63,13 +62,13 @@ object IndianPlateParser {
         val baseScore: Int
     )
 
+    // Standard Indian state plates ONLY allow 1 or 2 series letters (never 3).
     private val PLATE_PATTERNS = listOf(
-        PatternSpec(2, 2, 2, 4, 100), // Most common: MH 27 AG 5946
-        PatternSpec(2, 2, 1, 4, 95),  // Single series: MH 27 A 5946
-        PatternSpec(2, 2, 3, 4, 88),  // 3-letter series: MH 12 ABC 1234
+        PatternSpec(2, 2, 2, 4, 100), // Most common: MH 27 CF 8859, MH 27 AG 5946
+        PatternSpec(2, 2, 1, 4, 95),  // Single series: MH 27 C 8859
         PatternSpec(2, 1, 2, 4, 84),  // 1-digit district: DL 4 CA 1234
-        PatternSpec(2, 2, 2, 3, 72),  // 3-digit number: MH 27 AB 123
-        PatternSpec(2, 2, 1, 3, 66)   // 1-letter + 3-digit: MH 27 A 123
+        PatternSpec(2, 2, 2, 3, 72),  // 3-digit number: MH 27 CF 885
+        PatternSpec(2, 2, 1, 3, 66)   // 1-letter + 3-digit: MH 27 C 885
     )
 
     private data class OcrLine(
@@ -114,32 +113,60 @@ object IndianPlateParser {
         else -> ch
     }
 
+    private fun isVerticalBox(box: Rect?, text: String): Boolean {
+        if (box == null) return false
+        val trimmed = text.trim()
+        if (trimmed.length >= 2 && box.height() > box.width() * 1.35f) return true
+        return false
+    }
+
+    private fun isLeftVerticalNoise(text: String, box: Rect?, plateMinLeft: Int, mainHeight: Int): Boolean {
+        val compact = text.uppercase().replace(Regex("[^A-Z0-9]"), "")
+        if (compact.isEmpty()) return true
+        if (compact in setOf("IND", "1ND", "LND", "IHD", "IN0", "ND", "ID")) return true
+        // HSRP laser-etched serial number on the left (e.g. AA1023456789)
+        if (Regex("""^AA\d{4,}$""").matches(compact)) return true
+        if (box != null && mainHeight > 0) {
+            if (isVerticalBox(box, text)) return true
+            // Narrow text sitting strictly to the left of the main plate characters
+            val onFarLeft = box.left < plateMinLeft - (mainHeight * 0.15f) &&
+                box.right <= plateMinLeft + (mainHeight * 0.20f)
+            if (onFarLeft && ((compact.length <= 3 && !compact.any { it.isDigit() }) || Regex("""^[A-Z]{1,2}\d{5,}$""").matches(compact))) {
+                return true
+            }
+        }
+        return false
+    }
+
     private fun cleanLineText(raw: String): String {
         val upper = raw.uppercase()
-        // Remove Indian phone numbers / landlines (e.g. +91 9822012345, 98220 12345, 0721-2551234)
-        val noPhones = upper
+        // Remove Indian phone numbers / landlines and HSRP laser serials
+        val noNoise = upper
             .replace(Regex("""\+91[\s\-]?\d{5}[\s\-]?\d{5}"""), " ")
             .replace(Regex("""\b\d{5}[\s\-]\d{5}\b"""), " ")
             .replace(Regex("""\b0\d{2,4}[\s\-]\d{6,8}\b"""), " ")
-        // Split on whitespace/punctuation to filter dealer words and IND
-        val tokens = noPhones.split(Regex("""[^A-Z0-9]+"""))
+            .replace(Regex("""\bAA\d{5,}\b"""), " ")
+
+        val tokens = noNoise.split(Regex("""[^A-Z0-9]+"""))
             .filter { it.isNotEmpty() }
             .filter { tok ->
                 if (tok in NOISE_WORDS) return@filter false
-                // Filter out 7+ digit standalone numbers (phone/chassis/date)
+                // Filter out 7+ digit standalone numbers (phone/chassis/serial)
                 if (tok.length >= 7 && tok.all { it.isDigit() }) return@filter false
+                // Filter out HSRP laser serials like AA10293847
+                if (Regex("""^AA\d{4,}$""").matches(tok)) return@filter false
                 true
             }
         var joined = tokens.joinToString("")
-        // Strip leading/trailing IND artifacts glued to plate (e.g. INDMH27, 1NDMH27, MH27IND)
-        joined = joined.replace(Regex("""^(?:IND|1ND|LND|IHD)(?=[A-Z0-9]{6,})"""), "")
+        // Strip attached IND or laser AA prefix/suffix
+        joined = joined.replace(Regex("""^(?:IND|1ND|LND|IHD|ND)(?=[A-Z]{2}\d)"""), "")
         joined = joined.replace(Regex("""(?:IND|1ND)$"""), "")
         return joined
     }
 
     /**
-     * Parses a Google ML Kit [Text] object using spatial bounding boxes, line heights,
-     * and multi-line stitching.
+     * Parses a Google ML Kit [Text] object using bounding-box height filtering (< 35% discarded),
+     * left-side vertical "IND"/laser-serial filtering, and multi-line stitching.
      */
     fun parseFromVisionText(
         visionText: Text,
@@ -152,57 +179,85 @@ object IndianPlateParser {
             .filter { it.isNotEmpty() }
             .toSet()
 
-        val allLines = mutableListOf<OcrLine>()
-        val blocksLines = mutableListOf<List<OcrLine>>()
-
-        for (block in visionText.textBlocks) {
-            val blockList = mutableListOf<OcrLine>()
+        // First collect raw lines to establish main plate text height & left boundary
+        val rawLines = mutableListOf<Pair<Text.Line, Int>>() // line to blockIndex
+        visionText.textBlocks.forEachIndexed { bIdx, block ->
             for (line in block.lines) {
-                val lineBox = line.boundingBox
-                val lineH = lineBox?.height() ?: 0
-                val filteredText = if (line.elements.isNotEmpty() && lineH > 0) {
-                    // Filter tiny isolated mounting-bolt artifacts (e.g., "." or "|" or tiny "I"/"1")
-                    line.elements.filter { el ->
-                        val eb = el.boundingBox
-                        val txt = el.text.trim()
-                        if (eb != null && txt.length == 1 && !txt[0].isDigit()) {
-                            // Keep letters unless tiny bolt artifact
-                            eb.height() >= lineH * 0.42f
-                        } else if (eb != null && txt.length == 1 && txt[0] in setOf('1', '0', 'I', 'O', 'l')) {
-                            eb.height() >= lineH * 0.45f && eb.width() >= lineH * 0.14f
-                        } else {
-                            true
-                        }
-                    }.joinToString(" ") { it.text }
-                } else {
-                    line.text
-                }
+                rawLines.add(line to bIdx)
+            }
+        }
+        if (rawLines.isEmpty()) return ParseResult("", 0, visionText.text)
 
-                val compact = cleanLineText(filteredText)
-                val ocrLine = OcrLine(
-                    rawText = line.text,
-                    compact = compact,
-                    box = lineBox,
-                    height = lineH,
-                    centerX = lineBox?.exactCenterX() ?: (imageWidth / 2f),
-                    centerY = lineBox?.exactCenterY() ?: (imageHeight / 2f)
-                )
-                if (ocrLine.compact.length >= 2) {
-                    allLines.add(ocrLine)
-                    blockList.add(ocrLine)
-                }
+        val horizontalHeights = rawLines.mapNotNull { (line, _) ->
+            val b = line.boundingBox
+            if (b != null && !isVerticalBox(b, line.text)) b.height() else null
+        }
+        val mainPlateHeight = (horizontalHeights.maxOrNull()
+            ?: rawLines.mapNotNull { it.first.boundingBox?.height() }.maxOrNull()
+            ?: 0).coerceAtLeast(1)
+
+        // Estimate plate left edge from lines that are at least 50% of main plate height
+        val prominentLefts = rawLines.mapNotNull { (line, _) ->
+            val b = line.boundingBox
+            val clean = cleanLineText(line.text)
+            if (b != null && b.height() >= mainPlateHeight * 0.50f && !isVerticalBox(b, line.text) && clean.length >= 2) {
+                b.left
+            } else null
+        }
+        val plateMinLeft = prominentLefts.minOrNull() ?: 0
+
+        val allLines = mutableListOf<OcrLine>()
+        val blocksLinesMap = linkedMapOf<Int, MutableList<OcrLine>>()
+
+        for ((line, bIdx) in rawLines) {
+            val lineBox = line.boundingBox
+            val lineH = lineBox?.height() ?: 0
+
+            // 1. Filter out tiny text (< 35% of main plate text height)
+            if (lineBox != null && lineH < mainPlateHeight * 0.35f) continue
+
+            // 2. Filter out vertical text on the left ("IND" / laser serial)
+            if (isLeftVerticalNoise(line.text, lineBox, plateMinLeft, mainPlateHeight)) continue
+
+            val filteredText = if (line.elements.isNotEmpty() && lineH > 0) {
+                line.elements.filter { el ->
+                    val eb = el.boundingBox
+                    val txt = el.text.trim()
+                    val upperTxt = txt.uppercase()
+                    if (upperTxt in setOf("IND", "1ND", "LND", "IHD", "IN0", "ND")) return@filter false
+                    if (Regex("""^AA\d{3,}$""").matches(upperTxt)) return@filter false
+                    if (eb != null && isVerticalBox(eb, txt)) return@filter false
+                    // Filter tiny elements (< 42% of line height) such as mounting bolts/rivets/slashes
+                    if (eb != null && eb.height() < lineH * 0.42f) return@filter false
+                    // Filter isolated 1-char rivet/bolt artifacts shorter than 62% of line height
+                    if (eb != null && txt.length == 1 && eb.height() < lineH * 0.62f) return@filter false
+                    true
+                }.joinToString(" ") { it.text }
+            } else {
+                line.text
             }
-            if (blockList.isNotEmpty()) {
-                blocksLines.add(blockList)
-            }
+
+            val compact = cleanLineText(filteredText)
+            val minLen = if (lineH >= mainPlateHeight * 0.55f) 1 else 2
+            if (compact.length < minLen) continue
+
+            val ocrLine = OcrLine(
+                rawText = line.text,
+                compact = compact,
+                box = lineBox,
+                height = lineH,
+                centerX = lineBox?.exactCenterX() ?: (imageWidth / 2f),
+                centerY = lineBox?.exactCenterY() ?: (imageHeight / 2f)
+            )
+            allLines.add(ocrLine)
+            blocksLinesMap.getOrPut(bIdx) { mutableListOf() }.add(ocrLine)
         }
 
         val candidates = mutableListOf<Pair<String, Int>>()
-        val maxLineHeight = allLines.maxOfOrNull { it.height }?.coerceAtLeast(1) ?: 1
 
         fun lineBonus(lines: List<OcrLine>): Int {
             val avgH = lines.map { it.height }.average().toFloat()
-            val heightBonus = if (avgH >= maxLineHeight * 0.65f) 10 else if (avgH >= maxLineHeight * 0.4f) 4 else -6
+            val heightBonus = if (avgH >= mainPlateHeight * 0.65f) 10 else if (avgH >= mainPlateHeight * 0.4f) 4 else -6
             val avgCx = lines.map { it.centerX }.average().toFloat()
             val avgCy = lines.map { it.centerY }.average().toFloat()
             val dx = abs(avgCx - imageWidth / 2f) / max(1f, imageWidth / 2f)
@@ -217,11 +272,11 @@ object IndianPlateParser {
         }
 
         // 2. Intra-block consecutive 2-line and 3-line candidates
-        for (bLines in blocksLines) {
+        for (bLines in blocksLinesMap.values) {
             for (i in 0 until bLines.size - 1) {
                 val l1 = bLines[i]
                 val l2 = bLines[i + 1]
-                collectMatches(l1.compact + l2.compact, baseBonus = lineBonus(listOf(l1, l2)) + 4, parkedSet, candidates)
+                collectPairMatches(l1.compact, l2.compact, lineBonus(listOf(l1, l2)) + 4, parkedSet, candidates)
                 if (i + 2 < bLines.size) {
                     val l3 = bLines[i + 2]
                     collectMatches(
@@ -241,16 +296,15 @@ object IndianPlateParser {
             for (j in i + 1 until sortedLines.size) {
                 val bot = sortedLines[j]
                 if (!areLinesSpatiallyPairable(top, bot, imageHeight)) continue
-                val stitched = top.compact + bot.compact
-                collectMatches(stitched, baseBonus = lineBonus(listOf(top, bot)) + 2, parkedSet, candidates)
+                collectPairMatches(top.compact, bot.compact, lineBonus(listOf(top, bot)) + 2, parkedSet, candidates)
 
-                // Try 3rd line if top+bot looks short (e.g., MH27 + EB + 1343)
-                if (stitched.length in 4..7) {
+                val stitchedLen = top.compact.length + bot.compact.length
+                if (stitchedLen in 4..7) {
                     for (k in j + 1 until sortedLines.size) {
                         val third = sortedLines[k]
                         if (areLinesSpatiallyPairable(bot, third, imageHeight)) {
                             collectMatches(
-                                stitched + third.compact,
+                                top.compact + bot.compact + third.compact,
                                 baseBonus = lineBonus(listOf(top, bot, third)),
                                 parkedSet,
                                 candidates
@@ -295,7 +349,7 @@ object IndianPlateParser {
 
         val cleanedLines = rawText.split(Regex("[\r\n]+"))
             .map { cleanLineText(it) }
-            .filter { it.length >= 2 }
+            .filter { it.isNotEmpty() }
 
         val candidates = mutableListOf<Pair<String, Int>>()
         for (line in cleanedLines) {
@@ -303,7 +357,7 @@ object IndianPlateParser {
         }
         for (i in cleanedLines.indices) {
             for (j in i + 1 until cleanedLines.size) {
-                collectMatches(cleanedLines[i] + cleanedLines[j], baseBonus = 4, parkedSet, candidates)
+                collectPairMatches(cleanedLines[i], cleanedLines[j], baseBonus = 4, parkedSet, candidates)
                 if (j + 1 < cleanedLines.size) {
                     collectMatches(
                         cleanedLines[i] + cleanedLines[j] + cleanedLines[j + 1],
@@ -326,6 +380,35 @@ object IndianPlateParser {
         return ""
     }
 
+    /**
+     * Joins [top] and [bot] cleanly, and also recovers from a stray mounting-bolt / slash
+     * misread as a single boundary character (e.g., "MH27C" + "TF8859" -> "MH 27 CF 8859").
+     */
+    private fun collectPairMatches(
+        top: String,
+        bot: String,
+        baseBonus: Int,
+        parkedSet: Set<String>,
+        out: MutableList<Pair<String, Int>>
+    ) {
+        val direct = top + bot
+        val beforeCount = out.size
+        collectMatches(direct, baseBonus, parkedSet, out)
+
+        // Only try boundary bolt-char stripping if exact join did not already produce a clean hit
+        val hadCleanHit = out.subList(beforeCount, out.size).any { it.second >= 80 }
+        if (!hadCleanHit && direct.length >= 10) {
+            // Stray bolt at start of bottom line (e.g., "TF8859" or "1F8859" or "IF8859")
+            if (bot.length >= 5 && bot[0] in setOf('T', 'I', 'L', '1', '0', 'O')) {
+                collectMatches(top + bot.substring(1), baseBonus - 18, parkedSet, out)
+            }
+            // Stray bolt at end of top line (e.g., "MH27CT" + "F8859")
+            if (top.length >= 5 && top.last() in setOf('T', 'I', 'L', '1', '0', 'O')) {
+                collectMatches(top.dropLast(1) + bot, baseBonus - 18, parkedSet, out)
+            }
+        }
+    }
+
     private fun areLinesSpatiallyPairable(top: OcrLine, bot: OcrLine, imageHeight: Int): Boolean {
         if (bot.centerY <= top.centerY) return false
         val tb = top.box
@@ -333,7 +416,7 @@ object IndianPlateParser {
         if (tb == null || bb == null) return true
         val maxH = max(tb.height(), bb.height()).coerceAtLeast(1)
         val minH = min(tb.height(), bb.height())
-        if (minH < maxH * 0.32f) return false
+        if (minH < maxH * 0.35f) return false
         val vGap = bb.top - tb.bottom
         if (vGap > max(maxH * 4.5f, imageHeight * 0.35f)) return false
         val maxW = max(tb.width(), bb.width()).coerceAtLeast(1)
@@ -349,7 +432,7 @@ object IndianPlateParser {
     ) {
         if (compact.length < 7) return
 
-        // 1. Bharat series: YY BH NNNN LL
+        // 1. Bharat series ONLY: YY BH NNNN LL (e.g. 22 BH 1234 AA)
         for (i in 0..compact.length - 10) {
             val sub = compact.substring(i, i + 10)
             var changes = 0
@@ -394,7 +477,7 @@ object IndianPlateParser {
             }
         }
 
-        // 2. Standard RTO plates
+        // 2. Standard Indian State RTO plates (1 or 2 series letters ONLY)
         for (pat in PLATE_PATTERNS) {
             val totalLen = pat.sLen + pat.dLen + pat.lLen + pat.nLen
             if (compact.length < totalLen) continue
@@ -452,12 +535,6 @@ object IndianPlateParser {
                     }
                 }
                 if (!num.all { it.isDigit() } || num == "0000" || num == "000") continue
-
-                // Penalize improbable 3-letter series starting with I/O (often mounting rivet artifact)
-                var seriesPenalty = 0
-                if (pat.lLen == 3 && (ser[0] == 'I' || ser[0] == 'O')) {
-                    seriesPenalty = 18
-                }
                 if (changes > 3) continue
 
                 val formatted = "$st $dist $ser $num"
@@ -465,8 +542,47 @@ object IndianPlateParser {
                 val extraChars = compact.length - totalLen
                 val extraPenalty = if (extraChars > 0) -min(12, extraChars * 3) else 0
                 val parkedBonus = if (noSpace in parkedSet) 25 else 0
-                val score = pat.baseScore + baseBonus - statePenalty - seriesPenalty - (changes * 4) + extraPenalty + parkedBonus
+                val score = pat.baseScore + baseBonus - statePenalty - (changes * 4) + extraPenalty + parkedBonus
                 out.add(formatted to score)
+            }
+        }
+
+        // 3. Recovery if a mounting bolt/slash/vertical laser mark was injected between the 2 series letters
+        // (e.g. "MH27CTF8859" from "MH27C / F8859"). Only used when no standard 1- or 2-letter plate matched cleanly.
+        if (compact.length >= 11 && out.none { it.second >= 80 }) {
+            for (i in 0..compact.length - 11) {
+                val sub = compact.substring(i, i + 11)
+                val midChar = sub[5]
+                if (midChar !in setOf('T', 'I', 'L', '1', '0', 'O')) continue
+                val collapsed = sub.substring(0, 5) + sub.substring(6)
+                val rawSt = collapsed.substring(0, 2)
+                var st = rawSt.map { toLetterChar(it) }.joinToString("")
+                var statePenalty = 0
+                if (st !in INDIAN_STATES) {
+                    val repaired = STATE_TYPO_MAP[st] ?: STATE_TYPO_MAP[rawSt] ?: continue
+                    st = repaired
+                    statePenalty = 16
+                }
+                val rawDist = collapsed.substring(2, 4)
+                val rawSer = collapsed.substring(4, 6)
+                val rawNum = collapsed.substring(6, 10)
+                val dist = rawDist.map { toDigitChar(it) }.joinToString("")
+                val ser = rawSer.map { toLetterChar(it) }.joinToString("")
+                val num = rawNum.map { toDigitChar(it) }.joinToString("")
+                val changes = (0..1).count { rawSt[it] != st[it] } +
+                    (0..1).count { rawDist[it] != dist[it] } +
+                    (0..1).count { rawSer[it] != ser[it] } +
+                    (0..3).count { rawNum[it] != num[it] }
+                if (changes <= 2 &&
+                    dist.all { it.isDigit() } && dist != "00" &&
+                    ser.all { it in 'A'..'Z' } &&
+                    num.all { it.isDigit() } && num != "0000"
+                ) {
+                    val formatted = "$st $dist $ser $num"
+                    val noSpace = "$st$dist$ser$num"
+                    val parkedBonus = if (noSpace in parkedSet) 25 else 0
+                    out.add(formatted to (76 + baseBonus - statePenalty - changes * 4 + parkedBonus))
+                }
             }
         }
     }
@@ -476,6 +592,7 @@ object IndianPlateParser {
             .replace(Regex("""\+91[\s\-]?\d{5}[\s\-]?\d{5}"""), " ")
             .replace(Regex("""\b\d{5}[\s\-]\d{5}\b"""), " ")
             .replace(Regex("""\b\d{7,}\b"""), " ")
+            .replace(Regex("""\bAA\d{4,}\b"""), " ")
         val fourDigitTokens = Regex("""(?<!\d)\d{4}(?!\d)""").findAll(cleaned)
             .map { it.value }
             .distinct()

@@ -1017,6 +1017,9 @@
               if (p.cloudStandKey) state.cloudStandKey = p.cloudStandKey;
               if (p.ocrApiKey) state.ocrApiKey = p.ocrApiKey;
               if (p.geminiApiKey) state.geminiApiKey = p.geminiApiKey;
+              else if (window.AndroidOcr && typeof window.AndroidOcr.getGeminiApiKey === 'function') {
+                try { state.geminiApiKey = window.AndroidOcr.getGeminiApiKey() || ''; } catch (e) {}
+              }
               return;
             }
           }
@@ -1222,11 +1225,10 @@
             return `${y} BH ${num} ${ser}`;
           }
         }
-        // 2. Standard Indian RTO Plate (most common 10-char MH 27 EB 1343 first)
+        // 2. Standard Indian State RTO Plate (ONLY 1 or 2 series letters, NEVER 3)
         const patterns = [
           { sLen: 2, dLen: 2, lLen: 2, nLen: 4 },
           { sLen: 2, dLen: 2, lLen: 1, nLen: 4 },
-          { sLen: 2, dLen: 2, lLen: 3, nLen: 4 },
           { sLen: 2, dLen: 1, lLen: 2, nLen: 4 },
           { sLen: 2, dLen: 2, lLen: 2, nLen: 3 }
         ];
@@ -1268,11 +1270,12 @@
           .replace(/\+91[\s\-]?\d{5}[\s\-]?\d{5}/g, ' ')
           .replace(/\b\d{5}[\s\-]\d{5}\b/g, ' ')
           .replace(/\b0\d{2,4}[\s\-]\d{6,8}\b/g, ' ')
+          .replace(/\bAA\d{4,}\b/g, ' ')
           .replace(/\b\d{7,}\b/g, ' ');
         const cleanedLines = noPhones
-          .replace(/\b(IND|1ND|LND|IHD|IN0|INDIA|BHARAT|HONDA|HUMDA|HURDA|HAAN|HERO|BAJAJ|TVS|SUZUKI|YAMAHA|ACTIVA|ROYAL|ENFIELD|MARUTI|TATA|HYUNDAI|MAHINDRA|KIA|TOYOTA|AMRAVATI|ANSHIKA|ENTERPRISES|MOTORS|MOTOR|AUTOMOBILES|AUTO|SHOWROOM|DEALER|SALES|SERVICE|SHREE|SHRI|NEW|PH|TEL|MOB)\b/g, ' ')
+          .replace(/\b(IND|1ND|LND|IHD|IN0|ND|INDIA|BHARAT|HONDA|HUMDA|HURDA|HAAN|HERO|BAJAJ|TVS|SUZUKI|YAMAHA|ACTIVA|ROYAL|ENFIELD|MARUTI|TATA|HYUNDAI|MAHINDRA|KIA|TOYOTA|AMRAVATI|ANSHIKA|ENTERPRISES|MOTORS|MOTOR|AUTOMOBILES|AUTO|SHOWROOM|DEALER|SALES|SERVICE|SHREE|SHRI|NEW|PH|TEL|MOB)\b/g, ' ')
           .split(/[\r\n]+/)
-          .map((l) => l.replace(/[^A-Z0-9]/g, '').replace(/^(?:IND|1ND|LND|IHD)(?=[A-Z0-9]{6,})/, '').replace(/(?:IND|1ND)$/, ''))
+          .map((l) => l.replace(/[^A-Z0-9]/g, '').replace(/^(?:IND|1ND|LND|IHD|ND)(?=[A-Z]{2}\d)/, '').replace(/(?:IND|1ND)$/, ''))
           .filter((l) => l.length >= 2);
 
         // Pass A: Direct contiguous join of all lines
@@ -1309,6 +1312,24 @@
             if (top === bot) continue;
             const stitched = validatePlateCandidate(top + bot);
             if (stitched) return stitched;
+            if (bot.length >= 5 && 'TIL10O'.includes(bot[0])) {
+              const trimmedBot = validatePlateCandidate(top + bot.slice(1));
+              if (trimmedBot) return trimmedBot;
+            }
+            if (top.length >= 5 && 'TIL10O'.includes(top[top.length - 1])) {
+              const trimmedTop = validatePlateCandidate(top.slice(0, -1) + bot);
+              if (trimmedTop) return trimmedTop;
+            }
+          }
+        }
+
+        // Bolt/slash recovery for "MH27CTF8859" -> "MH 27 CF 8859" when stray middle char inserted
+        if (fullCompact.length >= 11) {
+          for (let i = 0; i <= fullCompact.length - 11; i++) {
+            const sub = fullCompact.slice(i, i + 11);
+            if (!'TIL10O'.includes(sub[5])) continue;
+            const collapsed = validatePlateCandidate(sub.slice(0, 5) + sub.slice(6));
+            if (collapsed) return collapsed;
           }
         }
 
@@ -1631,9 +1652,9 @@
               await pullFromCloud(true);
             }
 
-            // PASS 0 (Primary on Android): Native Google ML Kit + Smart Indian RTO Parser (+ optional Gemini Vision fallback)
+            // PASS 0 (Primary on Android): Gemini 2.5 Flash Vision (when online) + ML Kit fallback
             if (window.AndroidOcr && typeof window.AndroidOcr.recognizePlate === 'function') {
-              if (statusLbl) statusLbl.textContent = 'ML Kit Scanning Number Plate...';
+              if (statusLbl) statusLbl.textContent = 'AI + ML Kit Scanning Plate...';
               if (progSub) progSub.textContent = 'गाडीचा नंबर प्लेट स्कॅन होत आहे...';
               const nativeRes = await recognizeViaNativeMLKit(ocrImageUrl);
               if (nativeRes && nativeRes.plate) {
@@ -2260,6 +2281,9 @@
           state.cloudStandKey = key;
           state.ocrApiKey = document.getElementById('ocrApiKeyInput').value.trim() || 'helloworld';
           state.geminiApiKey = document.getElementById('geminiApiKeyInput').value.trim();
+          if (window.AndroidOcr && typeof window.AndroidOcr.setGeminiApiKey === 'function') {
+            try { window.AndroidOcr.setGeminiApiKey(state.geminiApiKey); } catch (e) {}
+          }
           saveState(true);
           if (url) {
             await pullFromCloud(true);

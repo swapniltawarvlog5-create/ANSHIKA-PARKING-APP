@@ -3,6 +3,7 @@ package com.anshikaenterprises.parking
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -31,6 +32,14 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        // Optional: paste your Google Gemini API key here to bundle it in the APK,
+        // or set it directly inside the app's Cloud/Settings modal (saved in SharedPreferences/localStorage).
+        private const val DEFAULT_GEMINI_API_KEY = ""
+        private const val PREFS_NAME = "anshika_parking_prefs"
+        private const val KEY_GEMINI_API = "gemini_api_key"
+    }
 
     private lateinit var webView: WebView
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
@@ -161,18 +170,42 @@ class MainActivity : AppCompatActivity() {
         fun isAvailable(): Boolean = true
 
         @JavascriptInterface
+        fun setGeminiApiKey(key: String?) {
+            val clean = (key ?: "").trim()
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_GEMINI_API, clean)
+                .apply()
+        }
+
+        @JavascriptInterface
+        fun getGeminiApiKey(): String {
+            val saved = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_GEMINI_API, "")
+                ?.trim()
+                ?: ""
+            return saved.ifEmpty { DEFAULT_GEMINI_API_KEY.trim() }
+        }
+
+        @JavascriptInterface
         fun recognizePlate(
             callbackId: String,
             photoDataUrl: String,
             geminiApiKey: String?,
             parkedPlatesJson: String?
         ) {
+            val jsKey = (geminiApiKey ?: "").trim()
+            if (jsKey.isNotEmpty()) {
+                setGeminiApiKey(jsKey)
+            }
+            val effectiveKey = jsKey.ifEmpty { getGeminiApiKey() }
             val parkedList = parseParkedPlatesJson(parkedPlatesJson)
             ocrExecutor.execute {
                 val result = try {
                     NativePlateRecognizer.recognizeFromDataUrl(
+                        context = this@MainActivity,
                         dataUrl = photoDataUrl,
-                        geminiApiKey = geminiApiKey ?: "",
+                        geminiApiKey = effectiveKey,
                         parkedPlates = parkedList
                     )
                 } catch (_: Exception) {
