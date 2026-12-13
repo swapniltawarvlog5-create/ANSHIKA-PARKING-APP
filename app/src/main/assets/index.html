@@ -682,6 +682,10 @@
             <label for="ocrApiKeyInput" class="block font-bold text-slate-700 mb-1">AI Plate Reader Key (Pre-set Free Key)</label>
             <input id="ocrApiKeyInput" type="text" placeholder="helloworld" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:border-indigo-500 focus:outline-none" />
           </div>
+          <div>
+            <label for="geminiApiKeyInput" class="block font-bold text-slate-700 mb-1">Gemini Vision Fallback Key (Optional)</label>
+            <input id="geminiApiKeyInput" type="password" placeholder="AIza... (optional for fancy/blurry plates)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:border-indigo-500 focus:outline-none" />
+          </div>
         </div>
 
         <div class="grid grid-cols-2 gap-2">
@@ -763,6 +767,7 @@
         cloudDbUrl: '',
         cloudStandKey: 'anshika_stand_1',
         ocrApiKey: 'helloworld',
+        geminiApiKey: '',
         cloudConnected: false,
         lastCloudSync: null,
         records: [],
@@ -900,8 +905,11 @@
       async function pullFromCloud(silent) {
         const endpoint = getCloudEndpoint();
         if (!endpoint) return false;
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), silent ? 2500 : 6000);
         try {
-          const res = await fetch(endpoint, { method: 'GET' });
+          const res = await fetch(endpoint, { method: 'GET', signal: ctrl.signal });
+          clearTimeout(timer);
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const data = await res.json();
           if (data && Array.isArray(data.records)) {
@@ -926,6 +934,7 @@
           if (!silent) showToast('☁️ Latest records synced from Cloud!');
           return true;
         } catch (err) {
+          clearTimeout(timer);
           state.cloudConnected = false;
           updateCloudBadgeUI();
           if (!silent) showToast('Could not reach Cloud URL.', 'warning');
@@ -942,7 +951,8 @@
             customQrImage: state.customQrImage,
             cloudDbUrl: state.cloudDbUrl,
             cloudStandKey: state.cloudStandKey,
-            ocrApiKey: state.ocrApiKey
+            ocrApiKey: state.ocrApiKey,
+            geminiApiKey: state.geminiApiKey
           }));
         } catch (err) {
           showToast('Storage full — export CSV and clear old records.', 'warning');
@@ -1006,6 +1016,7 @@
               if (p.cloudDbUrl) state.cloudDbUrl = p.cloudDbUrl;
               if (p.cloudStandKey) state.cloudStandKey = p.cloudStandKey;
               if (p.ocrApiKey) state.ocrApiKey = p.ocrApiKey;
+              if (p.geminiApiKey) state.geminiApiKey = p.geminiApiKey;
               return;
             }
           }
@@ -1078,7 +1089,7 @@
       const INDIAN_STATES = new Set([
         'AN','AP','AR','AS','BR','CG','CH','DD','DL','DN','GA','GJ','HP','HR',
         'JH','JK','KA','KL','LA','LD','MH','ML','MN','MP','MZ','NL','OD','OR',
-        'PB','PY','RJ','SK','TN','TR','TS','UK','UP','WB'
+        'PB','PY','RJ','SK','TN','TG','TR','TS','UK','UA','UP','WB'
       ]);
 
       function toLetterChar(ch) {
@@ -1094,7 +1105,56 @@
       let cachedOcrWorker = null;
       let ocrWorkerPromise = null;
 
-      // Primary Engine: Fast Deep-Learning Cloud AI OCR (reads 1-line Car, 2-line Bike, Tempo, Bus, Travel plates!)
+      let nativeOcrCounter = 0;
+      const nativeOcrPending = new Map();
+
+      window.__onNativeOcrResult = function (callbackId, payloadJson) {
+        const resolve = nativeOcrPending.get(callbackId);
+        if (!resolve) return;
+        nativeOcrPending.delete(callbackId);
+        try {
+          resolve(JSON.parse(payloadJson));
+        } catch (e) {
+          resolve({ plate: '', rawText: '', source: 'none' });
+        }
+      };
+
+      function recognizeViaNativeMLKit(photoDataUrl) {
+        return new Promise((resolve) => {
+          if (!window.AndroidOcr || typeof window.AndroidOcr.recognizePlate !== 'function') {
+            resolve(null);
+            return;
+          }
+          const cbId = 'ocr_' + (++nativeOcrCounter) + '_' + Date.now();
+          const parkedList = state.records.filter((r) => r.status === 'IN').map((r) => r.vehNumber);
+          const timer = setTimeout(() => {
+            if (nativeOcrPending.has(cbId)) {
+              nativeOcrPending.delete(cbId);
+              resolve(null);
+            }
+          }, 20000);
+
+          nativeOcrPending.set(cbId, (res) => {
+            clearTimeout(timer);
+            resolve(res);
+          });
+
+          try {
+            window.AndroidOcr.recognizePlate(
+              cbId,
+              photoDataUrl,
+              state.geminiApiKey || '',
+              JSON.stringify(parkedList)
+            );
+          } catch (err) {
+            clearTimeout(timer);
+            nativeOcrPending.delete(cbId);
+            resolve(null);
+          }
+        });
+      }
+
+      // Primary Web Fallback Engine: Fast Deep-Learning Cloud AI OCR (reads 1-line Car, 2-line Bike, Tempo, Bus, Travel plates!)
       async function recognizeViaCloudAI(photoDataUrl) {
         const apiKey = (state.ocrApiKey || 'helloworld').trim() || 'helloworld';
         const form = new FormData();
@@ -1196,11 +1256,23 @@
 
       function parseIndianPlateStrict(rawText) {
         if (!rawText) return '';
-        const cleanedLines = rawText
+        if (window.AndroidOcr && typeof window.AndroidOcr.parseIndianPlate === 'function') {
+          try {
+            const parkedList = state.records.filter((r) => r.status === 'IN').map((r) => r.vehNumber);
+            const nativeParsed = window.AndroidOcr.parseIndianPlate(rawText, JSON.stringify(parkedList));
+            if (nativeParsed) return nativeParsed;
+          } catch (e) {}
+        }
+        const noPhones = rawText
           .toUpperCase()
-          .replace(/\b(IND|INDIA|HONDA|HUMDA|HURDA|HAAN|HERO|BAJAJ|TVS|SUZUKI|YAMAHA|ACTIVA|ROYAL|ENFIELD|MARUTI|TATA|HYUNDAI|MAHINDRA|KIA|TOYOTA|AMRAVATI|ANSHIKA|ENTERPRISES)\b/g, ' ')
+          .replace(/\+91[\s\-]?\d{5}[\s\-]?\d{5}/g, ' ')
+          .replace(/\b\d{5}[\s\-]\d{5}\b/g, ' ')
+          .replace(/\b0\d{2,4}[\s\-]\d{6,8}\b/g, ' ')
+          .replace(/\b\d{7,}\b/g, ' ');
+        const cleanedLines = noPhones
+          .replace(/\b(IND|1ND|LND|IHD|IN0|INDIA|BHARAT|HONDA|HUMDA|HURDA|HAAN|HERO|BAJAJ|TVS|SUZUKI|YAMAHA|ACTIVA|ROYAL|ENFIELD|MARUTI|TATA|HYUNDAI|MAHINDRA|KIA|TOYOTA|AMRAVATI|ANSHIKA|ENTERPRISES|MOTORS|MOTOR|AUTOMOBILES|AUTO|SHOWROOM|DEALER|SALES|SERVICE|SHREE|SHRI|NEW|PH|TEL|MOB)\b/g, ' ')
           .split(/[\r\n]+/)
-          .map((l) => l.replace(/[^A-Z0-9]/g, ''))
+          .map((l) => l.replace(/[^A-Z0-9]/g, '').replace(/^(?:IND|1ND|LND|IHD)(?=[A-Z0-9]{6,})/, '').replace(/(?:IND|1ND)$/, ''))
           .filter((l) => l.length >= 2);
 
         // Pass A: Direct contiguous join of all lines
@@ -1241,7 +1313,7 @@
         }
 
         // Pass C: If any 4-digit number in OCR text uniquely matches a currently PARKED vehicle, return that exact parked vehicle number for instant AUTO OUT!
-        const allDigits = fullCompact.replace(/[^0-9]/g, ' ').match(/\d{4}/g) || [];
+        const allDigits = noPhones.match(/(?<!\d)\d{4}(?!\d)/g) || [];
         const parkedNow = state.records.filter((r) => r.status === 'IN');
         for (const d4 of allDigits) {
           const hits = parkedNow.filter((r) => r.vehNumber.replace(/[^0-9]/g, '').endsWith(d4));
@@ -1443,19 +1515,24 @@
         });
       }
 
+      function renderScaledDataUrl(img, maxW, quality) {
+        const sc = Math.min(1, maxW / img.width);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * sc);
+        canvas.height = Math.round(img.height * sc);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/jpeg', quality);
+      }
+
       function compressFile(file, cb) {
         const reader = new FileReader();
         reader.onload = (e) => {
           const img = new Image();
           img.onload = () => {
-            const maxW = 900;
-            const sc = Math.min(1, maxW / img.width);
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.round(img.width * sc);
-            canvas.height = Math.round(img.height * sc);
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            cb(canvas.toDataURL('image/jpeg', 0.85));
+            const thumbUrl = renderScaledDataUrl(img, 850, 0.82);
+            const ocrUrl = renderScaledDataUrl(img, 1600, 0.92);
+            cb(thumbUrl, ocrUrl);
           };
           img.src = e.target.result;
         };
@@ -1477,7 +1554,14 @@
         try {
           let stream;
           try {
-            stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: camFacing } }, audio: false });
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: {
+                facingMode: { ideal: camFacing },
+                width: { ideal: 1920 },
+                height: { ideal: 1080 }
+              },
+              audio: false
+            });
           } catch (e) {
             stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
           }
@@ -1523,7 +1607,7 @@
       // ==========================================
       // CORE AUTOMATIC FLOW: PHOTO -> OCR -> AUTO IN OR AUTO OUT + BILL
       // ==========================================
-      async function handleCapturedPlatePhoto(photoDataUrl, forcedPlate) {
+      async function handleCapturedPlatePhoto(photoDataUrl, forcedPlate, ocrPhotoDataUrl) {
         stopMainCamera();
         state.currentPhoto = photoDataUrl;
         state.currentAutoInId = null;
@@ -1537,6 +1621,7 @@
         document.getElementById('ocrLoadingOverlay').classList.remove('hidden');
 
         let detected = forcedPlate || '';
+        const ocrImageUrl = ocrPhotoDataUrl || photoDataUrl;
         const statusLbl = document.getElementById('ocrStatusLabel');
         const progSub = document.getElementById('ocrProgressSub');
         if (!detected) {
@@ -1546,18 +1631,32 @@
               await pullFromCloud(true);
             }
 
-            // PASS 1 (Primary): High-Accuracy AI Cloud Plate Reader (reads Car, Bike, Tempo, Bus, Travel plates!)
-            if (statusLbl) statusLbl.textContent = 'AI Scanning Number Plate...';
-            if (progSub) progSub.textContent = 'गाड़ी का नंबर पढ़ा जा रहा है...';
-            const aiText = await recognizeViaCloudAI(photoDataUrl);
-            if (aiText) {
-              detected = parseIndianPlateStrict(aiText);
+            // PASS 0 (Primary on Android): Native Google ML Kit + Smart Indian RTO Parser (+ optional Gemini Vision fallback)
+            if (window.AndroidOcr && typeof window.AndroidOcr.recognizePlate === 'function') {
+              if (statusLbl) statusLbl.textContent = 'ML Kit Scanning Number Plate...';
+              if (progSub) progSub.textContent = 'गाडीचा नंबर प्लेट स्कॅन होत आहे...';
+              const nativeRes = await recognizeViaNativeMLKit(ocrImageUrl);
+              if (nativeRes && nativeRes.plate) {
+                detected = nativeRes.plate;
+              } else if (nativeRes && nativeRes.rawText) {
+                detected = parseIndianPlateStrict(nativeRes.rawText);
+              }
+            }
+
+            // PASS 1 (Web / Fallback): Cloud AI Plate Reader
+            if (!detected) {
+              if (statusLbl) statusLbl.textContent = 'AI Scanning Number Plate...';
+              if (progSub) progSub.textContent = 'गाड़ी का नंबर पढ़ा जा रहा है...';
+              const aiText = await recognizeViaCloudAI(ocrImageUrl);
+              if (aiText) {
+                detected = parseIndianPlateStrict(aiText);
+              }
             }
 
             // PASS 2: Try AI OCR on cropped plate region if full photo missed
             let crops = null;
             if (!detected) {
-              crops = await buildPlateOCRCrops(photoDataUrl);
+              crops = await buildPlateOCRCrops(ocrImageUrl);
               if (crops.length > 0) {
                 if (statusLbl) statusLbl.textContent = 'Zoom-Scanning Number Plate...';
                 const aiCropText = await recognizeViaCloudAI(crops[0].img);
@@ -1574,7 +1673,7 @@
                 if (progSub) progSub.textContent = pct ? `${st} (${pct}%)` : st;
               });
               if (worker) {
-                if (!crops) crops = await buildPlateOCRCrops(photoDataUrl);
+                if (!crops) crops = await buildPlateOCRCrops(ocrImageUrl);
                 for (let i = 0; i < crops.length; i++) {
                   if (statusLbl) statusLbl.textContent = `Reading Plate (${i + 1}/${crops.length})...`;
                   await worker.setParameters({
@@ -2145,6 +2244,7 @@
           document.getElementById('cloudDbUrlInput').value = state.cloudDbUrl || '';
           document.getElementById('cloudStandKeyInput').value = state.cloudStandKey || 'anshika_stand_1';
           document.getElementById('ocrApiKeyInput').value = state.ocrApiKey || 'helloworld';
+          document.getElementById('geminiApiKeyInput').value = state.geminiApiKey || '';
           updateCloudBadgeUI();
           document.getElementById('cloudModal').classList.remove('hidden');
         });
@@ -2159,6 +2259,7 @@
           state.cloudDbUrl = url;
           state.cloudStandKey = key;
           state.ocrApiKey = document.getElementById('ocrApiKeyInput').value.trim() || 'helloworld';
+          state.geminiApiKey = document.getElementById('geminiApiKeyInput').value.trim();
           saveState(true);
           if (url) {
             await pullFromCloud(true);
@@ -2238,18 +2339,27 @@
         document.getElementById('snapPlateBtn').addEventListener('click', () => {
           const vid = document.getElementById('mainCameraVideo');
           if (!vid || !vid.videoWidth) return;
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.min(720, vid.videoWidth);
-          canvas.height = Math.round(canvas.width * (vid.videoHeight / vid.videoWidth));
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
-          handleCapturedPlatePhoto(canvas.toDataURL('image/jpeg', 0.88));
+          const thumbCanvas = document.createElement('canvas');
+          thumbCanvas.width = Math.min(720, vid.videoWidth);
+          thumbCanvas.height = Math.round(thumbCanvas.width * (vid.videoHeight / vid.videoWidth));
+          thumbCanvas.getContext('2d').drawImage(vid, 0, 0, thumbCanvas.width, thumbCanvas.height);
+
+          const ocrCanvas = document.createElement('canvas');
+          ocrCanvas.width = Math.min(1600, vid.videoWidth);
+          ocrCanvas.height = Math.round(ocrCanvas.width * (vid.videoHeight / vid.videoWidth));
+          ocrCanvas.getContext('2d').drawImage(vid, 0, 0, ocrCanvas.width, ocrCanvas.height);
+
+          handleCapturedPlatePhoto(
+            thumbCanvas.toDataURL('image/jpeg', 0.80),
+            null,
+            ocrCanvas.toDataURL('image/jpeg', 0.92)
+          );
         });
 
         function handleFileInput(e) {
           const f = e.target.files && e.target.files[0];
           if (!f) return;
-          compressFile(f, (url) => handleCapturedPlatePhoto(url));
+          compressFile(f, (thumbUrl, ocrUrl) => handleCapturedPlatePhoto(thumbUrl, null, ocrUrl));
           e.target.value = '';
         }
         document.getElementById('directCamCaptureInput').addEventListener('change', handleFileInput);
@@ -2478,8 +2588,10 @@
           pullFromCloud(true);
           setInterval(() => { if (getCloudEndpoint()) pullFromCloud(true); }, 20000);
         }
-        // Pre-warm Tesseract OCR worker in background for faster first scan
-        setTimeout(() => { getOcrWorker(); }, 1200);
+        // Pre-warm Tesseract OCR worker in background only when running outside Android native ML Kit
+        if (!(window.AndroidOcr && typeof window.AndroidOcr.isAvailable === 'function')) {
+          setTimeout(() => { getOcrWorker(); }, 1200);
+        }
       }
 
       window.addEventListener('DOMContentLoaded', init);
