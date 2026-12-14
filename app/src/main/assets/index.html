@@ -153,6 +153,20 @@
         </div>
       </div>
 
+      <!-- PROMINENT 1-TAP VEHICLE OUT SCAN (PHOTO) BUTTON -->
+      <button id="mainVehicleOutScanBtn" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 hover:brightness-105 active:scale-[0.99] text-white font-black shadow-lg shadow-orange-500/25 border border-amber-300/40 flex items-center justify-between gap-3 transition">
+        <span class="flex items-center gap-3">
+          <span class="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+            <i data-lucide="camera" class="w-5 h-5"></i>
+          </span>
+          <span class="text-left leading-tight">
+            <span class="block text-sm sm:text-base font-black tracking-tight">Vehicle OUT Scan (Photo)</span>
+            <span class="block text-[11px] font-semibold text-amber-50/90">बाहेर जाणाऱ्या गाडीचा फोटो घ्या • 1-Tap Exit</span>
+          </span>
+        </span>
+        <span class="px-2.5 py-1 rounded-lg bg-slate-950/30 text-[11px] font-extrabold uppercase tracking-wider shrink-0">OUT →</span>
+      </button>
+
       <!-- FULL-SCREEN AUTOMATIC CAMERA SCANNER CARD -->
       <div class="bg-slate-900 rounded-2xl overflow-hidden shadow-xl border border-slate-800 text-white">
 
@@ -202,6 +216,7 @@
           <!-- Hidden File/Native Camera Inputs -->
           <input id="directCamCaptureInput" type="file" accept="image/*" capture="environment" class="hidden" />
           <input id="nativeCamInput" type="file" accept="image/*" class="hidden" />
+          <input id="vehicleOutCamInput" type="file" accept="image/*" capture="environment" class="hidden" />
 
           <!-- Live Viewfinder Plate Guide Box -->
           <div id="liveGuideOverlay" class="hidden pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -398,6 +413,20 @@
     <!-- VIEW 2: PARKED / FAST OUT (100+ VEHICLES READY)       -->
     <!-- ===================================================== -->
     <section id="section-parked" class="tab-section hidden w-full p-3 sm:p-4 space-y-3 animate-in">
+      <!-- PROMINENT 1-TAP VEHICLE OUT SCAN (PHOTO) AT TOP OF PARKED / OUT TAB -->
+      <button id="parkedVehicleOutScanBtn" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 hover:brightness-105 active:scale-[0.99] text-white font-black shadow-lg shadow-orange-500/25 border border-amber-300/40 flex items-center justify-between gap-3 transition">
+        <span class="flex items-center gap-3">
+          <span class="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+            <i data-lucide="camera" class="w-5 h-5"></i>
+          </span>
+          <span class="text-left leading-tight">
+            <span class="block text-sm sm:text-base font-black tracking-tight">Vehicle OUT Scan (Photo)</span>
+            <span class="block text-[11px] font-semibold text-amber-50/90">Exit फोटो से नंबर मैच करें व OUT करें</span>
+          </span>
+        </span>
+        <span class="px-2.5 py-1 rounded-lg bg-slate-950/30 text-[11px] font-extrabold uppercase tracking-wider shrink-0">OUT →</span>
+      </button>
+
       <!-- Fast Search & Sort Bar -->
       <div class="bg-white rounded-2xl border-2 border-indigo-200 shadow-xs p-3.5 space-y-2.5">
         <div class="flex flex-col sm:flex-row gap-2">
@@ -722,6 +751,186 @@
     </div>
   </div>
 
+  <!-- VEHICLE OUT SCAN LOADING MODAL -->
+  <div id="outScanLoadingModal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-xs w-full p-5 text-center text-white space-y-3 shadow-2xl animate-in">
+      <div class="h-32 w-full rounded-xl bg-black overflow-hidden border border-slate-700 flex items-center justify-center">
+        <img id="outScanLoadingImg" alt="Scanning OUT Vehicle" class="w-full h-full object-cover opacity-80" />
+      </div>
+      <div class="w-9 h-9 rounded-full border-4 border-amber-400 border-t-transparent animate-spin mx-auto"></div>
+      <div>
+        <p id="outOcrStatusLabel" class="text-sm font-extrabold text-amber-300">Reading OUT Number Plate...</p>
+        <p id="outOcrProgressSub" class="text-[11px] text-slate-300 mt-0.5">Parked list se number match ho raha hai...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- VEHICLE OUT NO-MATCH RED WARNING MODAL -->
+  <div id="outNoMatchModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden border-2 border-rose-500 animate-in">
+      <div class="bg-rose-600 text-white px-4 py-3.5 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-200 shrink-0"></i>
+          <h3 class="text-sm sm:text-base font-black">Vehicle OUT Match Failed</h3>
+        </div>
+        <button id="closeOutNoMatchBtn" type="button" class="p-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-4 space-y-3.5">
+        <div class="rounded-xl bg-rose-50 border-2 border-rose-300 p-3.5 text-center space-y-1.5">
+          <p class="text-sm sm:text-base font-black text-rose-700 leading-snug">Number Match Nahi Hua! Parked list me ye gaadi nahi hai</p>
+          <p id="outNoMatchPlateText" class="text-xs font-extrabold text-rose-900 bg-rose-100 inline-block px-3 py-1 rounded-lg">--</p>
+          <p class="text-[11px] font-semibold text-rose-600">Koi bhi vehicle OUT mark nahi ki gayi hai.</p>
+        </div>
+        <div class="h-36 rounded-xl bg-slate-900 overflow-hidden border border-slate-200 flex items-center justify-center">
+          <img id="outNoMatchPhotoImg" alt="Scanned OUT Photo" class="hidden w-full h-full object-cover" />
+          <span id="outNoMatchNoImg" class="text-xs text-slate-400">No Photo</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button id="retakeOutNoMatchBtn" type="button" class="py-3 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow">
+            <i data-lucide="camera" class="w-4 h-4"></i> Retake OUT Photo
+          </button>
+          <button id="dismissOutNoMatchBtn" type="button" class="py-3 px-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-extrabold text-xs sm:text-sm">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFIRM VEHICLE OUT MODAL (SIDE-BY-SIDE IN vs OUT + DURATION + FEE + PAYMENT MODE) -->
+  <div id="confirmOutModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden animate-in flex flex-col max-h-[92vh]">
+      <!-- Modal Header -->
+      <div class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between shrink-0">
+        <div>
+          <span class="inline-block px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black uppercase tracking-wider">PARKED VEHICLE MATCHED ✓</span>
+          <h3 class="text-base font-black mt-0.5">Confirm Vehicle OUT</h3>
+        </div>
+        <button id="closeConfirmOutBtn" type="button" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <!-- Modal Scrollable Body -->
+      <div class="p-3.5 sm:p-4 space-y-3 overflow-y-auto custom-scroll">
+        <!-- Matched Vehicle Number & Token ID -->
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-2">
+          <div class="space-y-1 min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="coTokenBadge" class="px-2 py-0.5 rounded-md bg-slate-900 text-white text-xs font-black">#AE-001</span>
+              <span id="coVehTypeBadge" class="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[11px] font-bold">Bike</span>
+            </div>
+            <div class="inline-flex items-center bg-white text-slate-950 rounded-lg border-2 border-slate-950 overflow-hidden shadow-xs">
+              <span class="bg-blue-700 text-white text-[8px] font-black px-1.5 py-1.5 self-stretch flex items-center">IND</span>
+              <span id="coPlateText" class="px-2.5 py-0.5 font-black text-lg sm:text-xl tracking-wider uppercase tabular-nums">--</span>
+            </div>
+          </div>
+          <div class="text-right shrink-0">
+            <p class="text-[10px] font-bold text-slate-500 uppercase">Total Parking Fee</p>
+            <p id="coAmountVal" class="text-3xl font-black text-emerald-600 tabular-nums leading-none">₹0</p>
+          </div>
+        </div>
+
+        <!-- Side-by-Side IN Photo + IN Time (Left) vs OUT Photo + OUT Time (Right) -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <!-- LEFT: IN PHOTO + IN TIME -->
+          <div class="rounded-xl border-2 border-indigo-300 bg-indigo-50/70 p-2 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="px-2 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-black uppercase">IN PHOTO</span>
+              <span id="coInTokenMini" class="text-[10px] font-extrabold text-indigo-700">#AE-001</span>
+            </div>
+            <div class="h-32 sm:h-36 rounded-lg bg-slate-900 overflow-hidden flex items-center justify-center border border-indigo-200">
+              <img id="coInPhotoImg" alt="IN Photo" class="hidden w-full h-full object-cover cursor-pointer" />
+              <span id="coNoInPhoto" class="text-[10px] text-slate-400">No IN Photo</span>
+            </div>
+            <div class="space-y-0.5">
+              <p class="text-[10px] font-bold text-indigo-700 uppercase">IN Time</p>
+              <p id="coInTimeText" class="text-[11px] font-black text-slate-900 tabular-nums">--</p>
+            </div>
+          </div>
+
+          <!-- RIGHT: OUT PHOTO + OUT TIME -->
+          <div class="rounded-xl border-2 border-emerald-300 bg-emerald-50/70 p-2 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-black uppercase">OUT PHOTO</span>
+              <span class="text-[10px] font-extrabold text-emerald-700">EXIT</span>
+            </div>
+            <div class="h-32 sm:h-36 rounded-lg bg-slate-900 overflow-hidden flex items-center justify-center border border-emerald-200">
+              <img id="coOutPhotoImg" alt="OUT Photo" class="hidden w-full h-full object-cover cursor-pointer" />
+              <span id="coNoOutPhoto" class="text-[10px] text-slate-400">No OUT Photo</span>
+            </div>
+            <div class="space-y-0.5">
+              <p class="text-[10px] font-bold text-emerald-700 uppercase">OUT Time</p>
+              <p id="coOutTimeText" class="text-[11px] font-black text-slate-900 tabular-nums">--</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Auto-Calculated Total Duration & Fee Slab -->
+        <div class="rounded-xl bg-slate-900 text-white p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <p class="text-[10px] font-bold text-slate-400 uppercase">Total Duration</p>
+              <p id="coDurationText" class="text-xl font-black text-amber-300 tabular-nums leading-tight">--</p>
+            </div>
+            <div class="text-right">
+              <p class="text-[10px] font-bold text-slate-400 uppercase">Applied Slab</p>
+              <p id="coSlabLabelText" class="text-xs font-extrabold text-emerald-400 mt-0.5">--</p>
+            </div>
+          </div>
+          <div id="coSlabStrip" class="grid grid-cols-5 gap-1 pt-1 border-t border-slate-800 text-center text-[10px] font-extrabold">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Payment Mode Selector (Cash, QR Code, GPay / UPI, Card) -->
+        <div class="space-y-2">
+          <p class="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">Select Payment Mode</p>
+          <div class="grid grid-cols-4 gap-1.5">
+            <button type="button" data-co-pay="Cash" class="co-pay-btn py-2.5 px-1 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-emerald-800 font-bold text-[11px] flex flex-col items-center gap-0.5">
+              <i data-lucide="banknote" class="w-4 h-4"></i> Cash
+            </button>
+            <button type="button" data-co-pay="QR Code" class="co-pay-btn py-2.5 px-1 rounded-xl border border-slate-200 bg-white text-slate-700 font-bold text-[11px] flex flex-col items-center gap-0.5">
+              <i data-lucide="qr-code" class="w-4 h-4"></i> QR Code
+            </button>
+            <button type="button" data-co-pay="UPI" class="co-pay-btn py-2.5 px-1 rounded-xl border border-slate-200 bg-white text-slate-700 font-bold text-[11px] flex flex-col items-center gap-0.5">
+              <i data-lucide="smartphone" class="w-4 h-4"></i> GPay / UPI
+            </button>
+            <button type="button" data-co-pay="Card" class="co-pay-btn py-2.5 px-1 rounded-xl border border-slate-200 bg-white text-slate-700 font-bold text-[11px] flex flex-col items-center gap-0.5">
+              <i data-lucide="credit-card" class="w-4 h-4"></i> Card
+            </button>
+          </div>
+        </div>
+
+        <!-- Inline Scannable QR Code Box -->
+        <div id="coQrPanel" class="hidden rounded-xl bg-slate-50 border border-indigo-200 p-3 flex flex-col sm:flex-row items-center gap-3">
+          <div class="bg-white p-2 rounded-lg border border-slate-200 shrink-0">
+            <canvas id="coQrCanvas" class="w-28 h-28"></canvas>
+            <img id="coCustomQrImg" alt="Shop QR" class="hidden w-28 h-28 object-contain" />
+          </div>
+          <div class="flex-1 text-center sm:text-left space-y-1.5">
+            <p class="text-xs font-extrabold text-slate-800">Scan &amp; Pay ₹<span id="coQrAmtSpan">0</span> Online</p>
+            <div class="flex items-center justify-center sm:justify-start gap-1">
+              <input id="coUpiInput" type="text" placeholder="shop@upi" class="px-2 py-1 rounded border border-slate-300 text-xs w-40 bg-white" />
+              <button id="coSaveUpiBtn" type="button" class="px-2.5 py-1 rounded bg-indigo-600 text-white text-[11px] font-bold">Save</button>
+            </div>
+            <label for="coCustomQrUpload" class="cursor-pointer inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline">
+              <i data-lucide="upload" class="w-3 h-3"></i> Upload Shop QR Image
+            </label>
+            <input id="coCustomQrUpload" type="file" accept="image/*" class="hidden" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Footer: Big Green Confirm Vehicle OUT & Save Button -->
+      <div class="p-3.5 bg-slate-50 border-t border-slate-200 space-y-2 shrink-0">
+        <button id="confirmOutSaveBtn" type="button" class="w-full py-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-black text-base shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition">
+          <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+          <span>Confirm Vehicle OUT &amp; Save</span>
+        </button>
+        <p id="confirmOutSaveSub" class="text-[11px] font-bold text-slate-500 text-center">Collecting ₹0 via Cash</p>
+      </div>
+    </div>
+  </div>
+
   <!-- CONFIRMATION MODAL -->
   <div id="confirmDialogModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-xs w-full p-5 space-y-4 shadow-2xl">
@@ -784,6 +993,14 @@
       let camFacing = 'environment';
       let timerInterval = null;
       let confirmCallback = null;
+      let outConfirmSession = {
+        recId: null,
+        outTs: null,
+        outPhoto: null,
+        detectedPlate: '',
+        payMode: 'Cash'
+      };
+      let pendingOutPhotoAttachRecId = null;
 
       // ==========================================
       // RATE CALCULATION (0-2h ₹10, 0-8h ₹20, 0-12h ₹30, 0-24h ₹40)
@@ -1343,49 +1560,21 @@
         return '';
       }
 
-      function editDistance(a, b) {
-        const m = a.length, n = b.length;
-        const dp = Array.from({ length: m + 1 }, () => new Uint8Array(n + 1));
-        for (let i = 0; i <= m; i++) dp[i][0] = i;
-        for (let j = 0; j <= n; j++) dp[0][j] = j;
-        for (let i = 1; i <= m; i++) {
-          for (let j = 1; j <= n; j++) {
-            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-            dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
-          }
-        }
-        return dp[m][n];
+      function normalizePlateCompact(plateStr) {
+        return (plateStr || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      }
+
+      // Strict matching against currently PARKED vehicles (status === 'IN')
+      function findStrictParkedMatch(plateStr) {
+        const pComp = normalizePlateCompact(plateStr);
+        if (!pComp) return null;
+        return state.records.find(
+          (r) => r.status === 'IN' && normalizePlateCompact(r.vehNumber) === pComp
+        ) || null;
       }
 
       function findParkedMatch(plateStr) {
-        const pComp = (plateStr || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-        if (!pComp) return null;
-        const parked = state.records.filter((r) => r.status === 'IN');
-
-        // 1. Exact plate match
-        const exact = parked.find((r) => r.vehNumber.toUpperCase().replace(/[^A-Z0-9]/g, '') === pComp);
-        if (exact) return exact;
-
-        // 2. Last 4 digits unique match
-        const d4 = pComp.match(/(\d{4})$/);
-        if (d4) {
-          const matches = parked.filter((r) => r.vehNumber.replace(/[^0-9]/g, '').endsWith(d4[1]));
-          if (matches.length === 1) return matches[0];
-        }
-
-        // 3. Fuzzy match (up to 2 character OCR variance between IN photo & OUT photo)
-        let best = null, bestDist = 3;
-        for (const r of parked) {
-          const rComp = r.vehNumber.toUpperCase().replace(/[^A-Z0-9]/g, '');
-          if (Math.abs(rComp.length - pComp.length) <= 2) {
-            const d = editDistance(rComp, pComp);
-            if (d < bestDist) {
-              bestDist = d;
-              best = r;
-            }
-          }
-        }
-        return best;
+        return findStrictParkedMatch(plateStr);
       }
 
       // Compute Otsu's optimal binary threshold for crisp black text on white plate
@@ -1626,7 +1815,284 @@
       }
 
       // ==========================================
-      // CORE AUTOMATIC FLOW: PHOTO -> OCR -> AUTO IN OR AUTO OUT + BILL
+      // SHARED NATIVE OCR + INDIAN PLATE PARSER PIPELINE
+      // ==========================================
+      async function runPlateOcrPipeline(ocrImageUrl, onStatus) {
+        let detected = '';
+        try {
+          if (getCloudEndpoint()) {
+            await pullFromCloud(true);
+          }
+
+          // PASS 0 (Primary on Android): Native Gemini Vision + ML Kit + IndianPlateParser bridge
+          if (window.AndroidOcr && typeof window.AndroidOcr.recognizePlate === 'function') {
+            if (onStatus) onStatus('AI + ML Kit Scanning Plate...', 'गाडीचा नंबर प्लेट स्कॅन होत आहे...');
+            const nativeRes = await recognizeViaNativeMLKit(ocrImageUrl);
+            if (nativeRes && nativeRes.plate) {
+              detected = nativeRes.plate;
+            } else if (nativeRes && nativeRes.rawText) {
+              detected = parseIndianPlateStrict(nativeRes.rawText);
+            }
+          }
+
+          // PASS 1 (Web / Fallback): Cloud AI Plate Reader
+          if (!detected) {
+            if (onStatus) onStatus('AI Scanning Number Plate...', 'गाड़ी का नंबर पढ़ा जा रहा है...');
+            const aiText = await recognizeViaCloudAI(ocrImageUrl);
+            if (aiText) {
+              detected = parseIndianPlateStrict(aiText);
+            }
+          }
+
+          // PASS 2: Try AI OCR on cropped plate region if full photo missed
+          let crops = null;
+          if (!detected) {
+            crops = await buildPlateOCRCrops(ocrImageUrl);
+            if (crops.length > 0) {
+              if (onStatus) onStatus('Zoom-Scanning Number Plate...', 'प्लेट ज़ूम करून वाचत आहे...');
+              const aiCropText = await recognizeViaCloudAI(crops[0].img);
+              if (aiCropText) {
+                detected = parseIndianPlateStrict(aiCropText);
+              }
+            }
+          }
+
+          // PASS 3 (Offline Fallback): Local Tesseract.js v5 Worker
+          if (!detected) {
+            if (onStatus) onStatus('Offline Plate Reader...', 'ऑफलाइन स्कॅनिंग...');
+            const worker = await getOcrWorker((st, pct) => {
+              if (onStatus) onStatus('Offline Plate Reader...', pct ? `${st} (${pct}%)` : st);
+            });
+            if (worker) {
+              if (!crops) crops = await buildPlateOCRCrops(ocrImageUrl);
+              for (let i = 0; i < crops.length; i++) {
+                if (onStatus) onStatus(`Reading Plate (${i + 1}/${crops.length})...`, 'नंबर तपासत आहे...');
+                await worker.setParameters({
+                  tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ',
+                  tessedit_pageseg_mode: crops[i].psm
+                });
+                const out = await worker.recognize(crops[i].img);
+                const parsed = parseIndianPlateStrict(out && out.data ? out.data.text : '');
+                if (parsed) {
+                  detected = parsed;
+                  break;
+                }
+              }
+            }
+          }
+        } catch (e) {
+          detected = '';
+        }
+        return (detected || '').trim().toUpperCase();
+      }
+
+      // ==========================================
+      // DEDICATED 1-TAP VEHICLE OUT SCAN (PHOTO) FLOW
+      // ==========================================
+      function triggerVehicleOutScan(attachRecId) {
+        pendingOutPhotoAttachRecId = attachRecId || null;
+        stopMainCamera();
+        const input = document.getElementById('vehicleOutCamInput');
+        if (input) input.click();
+      }
+
+      async function handleVehicleOutPhoto(thumbUrl, ocrUrl) {
+        if (pendingOutPhotoAttachRecId) {
+          const rec = state.records.find((r) => r.id === pendingOutPhotoAttachRecId && r.status === 'IN');
+          pendingOutPhotoAttachRecId = null;
+          if (rec) {
+            openConfirmOutModal(rec, thumbUrl, Date.now(), rec.vehNumber);
+            return;
+          }
+        }
+
+        const loadingModal = document.getElementById('outScanLoadingModal');
+        const loadingImg = document.getElementById('outScanLoadingImg');
+        const statusLbl = document.getElementById('outOcrStatusLabel');
+        const progSub = document.getElementById('outOcrProgressSub');
+
+        if (loadingImg) loadingImg.src = thumbUrl || '';
+        if (statusLbl) statusLbl.textContent = 'Reading OUT Number Plate...';
+        if (progSub) progSub.textContent = 'Parked list se number match ho raha hai...';
+        loadingModal.classList.remove('hidden');
+
+        const detected = await runPlateOcrPipeline(ocrUrl || thumbUrl, (title, sub) => {
+          if (statusLbl && title) statusLbl.textContent = title;
+          if (progSub && sub) progSub.textContent = sub;
+        });
+
+        loadingModal.classList.add('hidden');
+
+        const matched = findStrictParkedMatch(detected);
+        if (!matched) {
+          showOutNoMatchWarning(detected, thumbUrl);
+          return;
+        }
+
+        openConfirmOutModal(matched, thumbUrl, Date.now(), detected);
+      }
+
+      function showOutNoMatchWarning(detectedPlate, outPhoto) {
+        const modal = document.getElementById('outNoMatchModal');
+        const plateEl = document.getElementById('outNoMatchPlateText');
+        const imgEl = document.getElementById('outNoMatchPhotoImg');
+        const noImgEl = document.getElementById('outNoMatchNoImg');
+
+        plateEl.textContent = detectedPlate
+          ? `Detected Plate: ${detectedPlate}`
+          : 'Plate Number Clear Read Nahi Hua (Unreadable)';
+
+        if (outPhoto) {
+          imgEl.src = outPhoto;
+          imgEl.classList.remove('hidden');
+          noImgEl.classList.add('hidden');
+        } else {
+          imgEl.classList.add('hidden');
+          noImgEl.classList.remove('hidden');
+        }
+
+        modal.classList.remove('hidden');
+        lucide.createIcons();
+        showToast('Number Match Nahi Hua! Parked list me ye gaadi nahi hai', 'error');
+      }
+
+      function renderQrPaymentBox(prefix, amount) {
+        const amtSpan = document.getElementById(`${prefix}QrAmtSpan`);
+        const upiInp = document.getElementById(`${prefix}UpiInput`);
+        const canvas = document.getElementById(`${prefix}QrCanvas`);
+        const customImg = document.getElementById(`${prefix}CustomQrImg`);
+        if (amtSpan) amtSpan.textContent = amount;
+        if (upiInp) upiInp.value = state.shopUpiId;
+        if (!canvas || !customImg) return;
+
+        if (state.customQrImage) {
+          canvas.classList.add('hidden');
+          customImg.src = state.customQrImage;
+          customImg.classList.remove('hidden');
+        } else {
+          customImg.classList.add('hidden');
+          canvas.classList.remove('hidden');
+          const uri = `upi://pay?pa=${encodeURIComponent(state.shopUpiId)}&pn=${encodeURIComponent('ANSHIKA ENTERPRISES')}&am=${amount}&cu=INR&tn=${encodeURIComponent('Parking')}`;
+          if (window.QRCode && typeof window.QRCode.toCanvas === 'function') {
+            window.QRCode.toCanvas(canvas, uri, { width: 112, margin: 1 }, () => {});
+          }
+        }
+      }
+
+      function openConfirmOutModal(rec, outPhoto, outTs, detectedPlate) {
+        const ts = outTs || Date.now();
+        const calc = calculateParkingCharge(rec.inTime, ts);
+        const meta = getVehicleMeta(rec.vehType);
+
+        outConfirmSession = {
+          recId: rec.id,
+          outTs: ts,
+          outPhoto: outPhoto || null,
+          detectedPlate: detectedPlate || rec.vehNumber,
+          payMode: 'Cash'
+        };
+
+        document.getElementById('coTokenBadge').textContent = `#${rec.id}`;
+        document.getElementById('coVehTypeBadge').textContent = `${meta.name} (${meta.mr})`;
+        document.getElementById('coPlateText').textContent = rec.vehNumber;
+        document.getElementById('coAmountVal').textContent = `₹${calc.amount}`;
+        document.getElementById('coInTokenMini').textContent = `#${rec.id}`;
+        document.getElementById('coInTimeText').textContent = formatDateTime(rec.inTime);
+        document.getElementById('coOutTimeText').textContent = formatDateTime(ts);
+        document.getElementById('coDurationText').textContent = formatDurationShort(ts - rec.inTime);
+        document.getElementById('coSlabLabelText').textContent = calc.slabLabel;
+
+        const slabDefs = [
+          { key: '0-2', label: '0–2h', rate: '₹10' },
+          { key: '2-8', label: '0–8h', rate: '₹20' },
+          { key: '8-12', label: '0–12h', rate: '₹30' },
+          { key: '12-24', label: '0–24h', rate: '₹40' },
+          { key: '24+', label: '24h+', rate: '₹40+' }
+        ];
+        document.getElementById('coSlabStrip').innerHTML = slabDefs.map((sl) => {
+          const active = calc.slabKey === sl.key;
+          return `
+            <div class="rounded-lg py-1 px-1 ${active ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'}">
+              <div class="leading-tight">${sl.rate}</div>
+              <div class="text-[9px] opacity-85">${sl.label}</div>
+            </div>
+          `;
+        }).join('');
+
+        const inImg = document.getElementById('coInPhotoImg');
+        const noIn = document.getElementById('coNoInPhoto');
+        if (rec.inPhoto) {
+          inImg.src = rec.inPhoto;
+          inImg.classList.remove('hidden');
+          noIn.classList.add('hidden');
+        } else {
+          inImg.classList.add('hidden');
+          noIn.classList.remove('hidden');
+        }
+
+        const outImg = document.getElementById('coOutPhotoImg');
+        const noOut = document.getElementById('coNoOutPhoto');
+        if (outPhoto) {
+          outImg.src = outPhoto;
+          outImg.classList.remove('hidden');
+          noOut.classList.add('hidden');
+        } else {
+          outImg.classList.add('hidden');
+          noOut.innerHTML = `<button type="button" id="coTakeMissingOutPhotoBtn" class="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-extrabold text-[10px] flex items-center gap-1"><i data-lucide="camera" class="w-3.5 h-3.5"></i> Take OUT Photo</button>`;
+          noOut.classList.remove('hidden');
+        }
+
+        updateConfirmOutPayMode('Cash', calc.amount);
+        document.getElementById('confirmOutModal').classList.remove('hidden');
+        lucide.createIcons();
+      }
+
+      function updateConfirmOutPayMode(mode, amountOverride) {
+        outConfirmSession.payMode = mode;
+        const rec = state.records.find((r) => r.id === outConfirmSession.recId);
+        const amt = amountOverride !== undefined
+          ? amountOverride
+          : (rec ? calculateParkingCharge(rec.inTime, outConfirmSession.outTs || Date.now()).amount : 0);
+
+        document.querySelectorAll('.co-pay-btn').forEach((btn) => {
+          const active = btn.getAttribute('data-co-pay') === mode;
+          if (active) {
+            btn.className = mode === 'Cash'
+              ? 'co-pay-btn py-2.5 px-1 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-emerald-800 font-bold text-[11px] flex flex-col items-center gap-0.5'
+              : 'co-pay-btn py-2.5 px-1 rounded-xl border-2 border-sky-600 bg-sky-50 text-sky-800 font-bold text-[11px] flex flex-col items-center gap-0.5';
+          } else {
+            btn.className = 'co-pay-btn py-2.5 px-1 rounded-xl border border-slate-200 bg-white text-slate-700 font-bold text-[11px] flex flex-col items-center gap-0.5';
+          }
+        });
+
+        const payDisplay = mode === 'UPI' ? 'GPay / UPI' : mode;
+        document.getElementById('confirmOutSaveSub').textContent = `Collecting ₹${amt} via ${payDisplay}`;
+        const qrPanel = document.getElementById('coQrPanel');
+        qrPanel.classList.toggle('hidden', mode !== 'QR Code');
+        if (mode === 'QR Code') {
+          renderQrPaymentBox('co', amt);
+        }
+      }
+
+      function finalizeVehicleOut(recId, outTs, outPhoto, payMode) {
+        const rec = state.records.find((r) => r.id === recId && r.status === 'IN');
+        if (!rec) return null;
+        const finalOutTs = outTs || Date.now();
+        const calc = calculateParkingCharge(rec.inTime, finalOutTs);
+        rec.outTime = finalOutTs;
+        if (outPhoto) rec.outPhoto = outPhoto;
+        rec.status = 'OUT';
+        rec.amount = calc.amount;
+        rec.slabKey = calc.slabKey;
+        rec.slabLabel = calc.slabLabel;
+        rec.payMode = payMode || 'Cash';
+        saveState();
+        renderAll();
+        return rec;
+      }
+
+      // ==========================================
+      // CORE AUTOMATIC FLOW: PHOTO -> OCR -> AUTO IN OR CONFIRM OUT MODAL
       // ==========================================
       async function handleCapturedPlatePhoto(photoDataUrl, forcedPlate, ocrPhotoDataUrl) {
         stopMainCamera();
@@ -1641,78 +2107,14 @@
         document.getElementById('cameraIdleState').classList.add('hidden');
         document.getElementById('ocrLoadingOverlay').classList.remove('hidden');
 
-        let detected = forcedPlate || '';
-        const ocrImageUrl = ocrPhotoDataUrl || photoDataUrl;
         const statusLbl = document.getElementById('ocrStatusLabel');
         const progSub = document.getElementById('ocrProgressSub');
+        let detected = forcedPlate ? String(forcedPlate).trim().toUpperCase() : '';
         if (!detected) {
-          try {
-            // Pull latest Cloud records first so 4-digit OUT matching has all parked vehicles
-            if (getCloudEndpoint()) {
-              await pullFromCloud(true);
-            }
-
-            // PASS 0 (Primary on Android): Gemini 2.5 Flash Vision (when online) + ML Kit fallback
-            if (window.AndroidOcr && typeof window.AndroidOcr.recognizePlate === 'function') {
-              if (statusLbl) statusLbl.textContent = 'AI + ML Kit Scanning Plate...';
-              if (progSub) progSub.textContent = 'गाडीचा नंबर प्लेट स्कॅन होत आहे...';
-              const nativeRes = await recognizeViaNativeMLKit(ocrImageUrl);
-              if (nativeRes && nativeRes.plate) {
-                detected = nativeRes.plate;
-              } else if (nativeRes && nativeRes.rawText) {
-                detected = parseIndianPlateStrict(nativeRes.rawText);
-              }
-            }
-
-            // PASS 1 (Web / Fallback): Cloud AI Plate Reader
-            if (!detected) {
-              if (statusLbl) statusLbl.textContent = 'AI Scanning Number Plate...';
-              if (progSub) progSub.textContent = 'गाड़ी का नंबर पढ़ा जा रहा है...';
-              const aiText = await recognizeViaCloudAI(ocrImageUrl);
-              if (aiText) {
-                detected = parseIndianPlateStrict(aiText);
-              }
-            }
-
-            // PASS 2: Try AI OCR on cropped plate region if full photo missed
-            let crops = null;
-            if (!detected) {
-              crops = await buildPlateOCRCrops(ocrImageUrl);
-              if (crops.length > 0) {
-                if (statusLbl) statusLbl.textContent = 'Zoom-Scanning Number Plate...';
-                const aiCropText = await recognizeViaCloudAI(crops[0].img);
-                if (aiCropText) {
-                  detected = parseIndianPlateStrict(aiCropText);
-                }
-              }
-            }
-
-            // PASS 3 (Offline Fallback): Local Tesseract.js v5 Worker
-            if (!detected) {
-              if (statusLbl) statusLbl.textContent = 'Offline Plate Reader...';
-              const worker = await getOcrWorker((st, pct) => {
-                if (progSub) progSub.textContent = pct ? `${st} (${pct}%)` : st;
-              });
-              if (worker) {
-                if (!crops) crops = await buildPlateOCRCrops(ocrImageUrl);
-                for (let i = 0; i < crops.length; i++) {
-                  if (statusLbl) statusLbl.textContent = `Reading Plate (${i + 1}/${crops.length})...`;
-                  await worker.setParameters({
-                    tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ',
-                    tessedit_pageseg_mode: crops[i].psm
-                  });
-                  const out = await worker.recognize(crops[i].img);
-                  const parsed = parseIndianPlateStrict(out && out.data ? out.data.text : '');
-                  if (parsed) {
-                    detected = parsed;
-                    break;
-                  }
-                }
-              }
-            }
-          } catch (e) {
-            detected = '';
-          }
+          detected = await runPlateOcrPipeline(ocrPhotoDataUrl || photoDataUrl, (title, sub) => {
+            if (statusLbl && title) statusLbl.textContent = title;
+            if (progSub && sub) progSub.textContent = sub;
+          });
         }
 
         document.getElementById('ocrLoadingOverlay').classList.add('hidden');
@@ -1742,7 +2144,7 @@
           blurryRow.classList.remove('hidden');
           badge.textContent = 'BLURRY PHOTO — RETAKE';
           badge.className = 'inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-500/20 text-amber-300';
-          subtext.textContent = 'Keep plate closer & straight, tap Next Photo (or enter last 4 digits)';
+          subtext.textContent = 'Keep plate closer & straight, tap Next Photo (or enter plate number)';
           return;
         }
 
@@ -1750,9 +2152,9 @@
         blurryRow.classList.add('hidden');
         displayText.textContent = cleanPlate;
 
-        const matched = findParkedMatch(cleanPlate);
+        const matched = findStrictParkedMatch(cleanPlate);
         if (matched) {
-          // AUTOMATIC OUT -> SHOW TIME + PAISA + PAYMENT RIGHT BELOW PHOTO!
+          // DO NOT auto-checkout immediately — open Confirm Vehicle OUT modal!
           state.currentOutMatchId = matched.id;
           state.currentOutTs = Date.now();
           state.currentOutPayMode = 'Cash';
@@ -1760,44 +2162,11 @@
           const calc = calculateParkingCharge(matched.inTime, state.currentOutTs);
           const meta = getVehicleMeta(matched.vehType);
 
-          badge.textContent = 'AUTO OUT MATCHED ✓';
+          badge.textContent = 'PARKED MATCHED — CONFIRM OUT';
           badge.className = 'inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-500/20 text-amber-300';
-          subtext.textContent = `Matched parked vehicle ${matched.id} (${meta.name})`;
+          subtext.textContent = `Matched ${matched.id} (${meta.name}) • Confirm in popup to save OUT`;
 
-          document.getElementById('aoMatchTitle').textContent = `${matched.vehNumber} • ${meta.name} (${meta.mr})`;
-          document.getElementById('aoInToken').textContent = matched.id;
-          document.getElementById('aoInPlateLabel').textContent = matched.vehNumber;
-          document.getElementById('aoOutPlateLabel').textContent = cleanPlate;
-          document.getElementById('aoInTime').textContent = formatDateTime(matched.inTime);
-          document.getElementById('aoOutTime').textContent = formatDateTime(state.currentOutTs);
-          document.getElementById('aoDuration').textContent = formatDuration(state.currentOutTs - matched.inTime);
-          document.getElementById('aoSlabInfo').textContent = calc.slabLabel;
-          document.getElementById('aoAmountVal').textContent = '₹' + calc.amount;
-
-          const aoInImg = document.getElementById('aoInPhotoImg');
-          const aoNoIn = document.getElementById('aoNoInPhoto');
-          if (matched.inPhoto) {
-            aoInImg.src = matched.inPhoto;
-            aoInImg.classList.remove('hidden');
-            aoNoIn.classList.add('hidden');
-          } else {
-            aoInImg.classList.add('hidden');
-            aoNoIn.classList.remove('hidden');
-          }
-
-          const aoOutImg = document.getElementById('aoOutPhotoImg');
-          const aoNoOut = document.getElementById('aoNoOutPhoto');
-          if (state.currentPhoto) {
-            aoOutImg.src = state.currentPhoto;
-            aoOutImg.classList.remove('hidden');
-            aoNoOut.classList.add('hidden');
-          } else {
-            aoOutImg.classList.add('hidden');
-            aoNoOut.classList.remove('hidden');
-          }
-
-          updateAutoOutPayMode('Cash', calc.amount);
-          outCard.classList.remove('hidden');
+          openConfirmOutModal(matched, state.currentPhoto, state.currentOutTs, cleanPlate);
           showToast(`OUT Matched: ${matched.vehNumber} — Total ₹${calc.amount}`);
         } else {
           // AUTOMATIC IN -> SAVE RECORD IMMEDIATELY!
@@ -1854,39 +2223,15 @@
         document.getElementById('aoConfirmOutText').textContent = `COMPLETE OUT & COLLECT ₹${amt} (${mode})`;
         const qrPanel = document.getElementById('aoQrPanel');
         qrPanel.classList.toggle('hidden', mode !== 'QR Code');
-
         if (mode === 'QR Code') {
-          document.getElementById('aoQrAmtSpan').textContent = amt;
-          document.getElementById('aoUpiInput').value = state.shopUpiId;
-          const canvas = document.getElementById('aoQrCanvas');
-          const customImg = document.getElementById('aoCustomQrImg');
-          if (state.customQrImage) {
-            canvas.classList.add('hidden');
-            customImg.src = state.customQrImage;
-            customImg.classList.remove('hidden');
-          } else {
-            customImg.classList.add('hidden');
-            canvas.classList.remove('hidden');
-            const uri = `upi://pay?pa=${encodeURIComponent(state.shopUpiId)}&pn=${encodeURIComponent('ANSHIKA ENTERPRISES')}&am=${amt}&cu=INR&tn=${encodeURIComponent('Parking')}`;
-            if (window.QRCode && typeof window.QRCode.toCanvas === 'function') {
-              window.QRCode.toCanvas(canvas, uri, { width: 112, margin: 1 }, () => {});
-            }
-          }
+          renderQrPaymentBox('ao', amt);
         }
       }
 
       function triggerQuickOutFromList(recId) {
         const rec = state.records.find((r) => r.id === recId && r.status === 'IN');
         if (!rec) return;
-        switchTab('scan');
-        state.currentPhoto = rec.inPhoto;
-        const imgEl = document.getElementById('mainScannedPhoto');
-        if (rec.inPhoto) {
-          imgEl.src = rec.inPhoto;
-          imgEl.classList.remove('hidden');
-          document.getElementById('cameraIdleState').classList.add('hidden');
-        }
-        applyDetectedPlate(rec.vehNumber);
+        openConfirmOutModal(rec, null, Date.now(), rec.vehNumber);
       }
 
       // ==========================================
@@ -2389,6 +2734,97 @@
         document.getElementById('directCamCaptureInput').addEventListener('change', handleFileInput);
         document.getElementById('nativeCamInput').addEventListener('change', handleFileInput);
 
+        // 1-Tap Vehicle OUT Scan (Photo) buttons (Main Screen & Parked / OUT Tab)
+        document.getElementById('mainVehicleOutScanBtn').addEventListener('click', () => triggerVehicleOutScan(null));
+        document.getElementById('parkedVehicleOutScanBtn').addEventListener('click', () => triggerVehicleOutScan(null));
+        document.getElementById('vehicleOutCamInput').addEventListener('change', (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) {
+            pendingOutPhotoAttachRecId = null;
+            return;
+          }
+          compressFile(f, (thumbUrl, ocrUrl) => handleVehicleOutPhoto(thumbUrl, ocrUrl));
+          e.target.value = '';
+        });
+
+        // No-Match Red Warning Modal Controls
+        document.getElementById('closeOutNoMatchBtn').addEventListener('click', () => document.getElementById('outNoMatchModal').classList.add('hidden'));
+        document.getElementById('dismissOutNoMatchBtn').addEventListener('click', () => document.getElementById('outNoMatchModal').classList.add('hidden'));
+        document.getElementById('retakeOutNoMatchBtn').addEventListener('click', () => {
+          document.getElementById('outNoMatchModal').classList.add('hidden');
+          triggerVehicleOutScan(null);
+        });
+
+        // Confirm Vehicle OUT Modal Controls
+        document.getElementById('closeConfirmOutBtn').addEventListener('click', () => {
+          document.getElementById('confirmOutModal').classList.add('hidden');
+        });
+        document.querySelectorAll('.co-pay-btn').forEach((btn) => {
+          btn.addEventListener('click', () => updateConfirmOutPayMode(btn.getAttribute('data-co-pay')));
+        });
+        document.getElementById('coSaveUpiBtn').addEventListener('click', () => {
+          const v = document.getElementById('coUpiInput').value.trim();
+          if (!v) return;
+          state.shopUpiId = v;
+          state.customQrImage = null;
+          saveState();
+          updateConfirmOutPayMode('QR Code');
+          showToast('Shop UPI QR updated!');
+        });
+        document.getElementById('coCustomQrUpload').addEventListener('change', (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          const r = new FileReader();
+          r.onload = (ev) => {
+            state.customQrImage = ev.target.result;
+            saveState();
+            updateConfirmOutPayMode('QR Code');
+            showToast('Custom Shop QR uploaded!');
+          };
+          r.readAsDataURL(f);
+          e.target.value = '';
+        });
+        document.getElementById('coNoOutPhoto').addEventListener('click', (e) => {
+          if (e.target.closest('#coTakeMissingOutPhotoBtn') && outConfirmSession.recId) {
+            triggerVehicleOutScan(outConfirmSession.recId);
+          }
+        });
+        document.getElementById('coInPhotoImg').addEventListener('click', () => {
+          const rec = state.records.find((r) => r.id === outConfirmSession.recId);
+          if (!rec || !rec.inPhoto) return;
+          document.getElementById('lightboxTitle').textContent = `${rec.vehNumber} (IN Photo)`;
+          document.getElementById('lightboxMeta').textContent = formatDateTime(rec.inTime);
+          document.getElementById('lightboxImg').src = rec.inPhoto;
+          const dl = document.getElementById('lightboxDownloadBtn');
+          dl.href = rec.inPhoto;
+          dl.download = `Anshika_${rec.id}_IN.jpg`;
+          document.getElementById('photoLightboxModal').classList.remove('hidden');
+        });
+        document.getElementById('coOutPhotoImg').addEventListener('click', () => {
+          if (!outConfirmSession.outPhoto) return;
+          const rec = state.records.find((r) => r.id === outConfirmSession.recId);
+          document.getElementById('lightboxTitle').textContent = `${rec ? rec.vehNumber : outConfirmSession.detectedPlate} (OUT Photo)`;
+          document.getElementById('lightboxMeta').textContent = formatDateTime(outConfirmSession.outTs);
+          document.getElementById('lightboxImg').src = outConfirmSession.outPhoto;
+          const dl = document.getElementById('lightboxDownloadBtn');
+          dl.href = outConfirmSession.outPhoto;
+          dl.download = `Anshika_${outConfirmSession.recId || 'OUT'}_OUT.jpg`;
+          document.getElementById('photoLightboxModal').classList.remove('hidden');
+        });
+        document.getElementById('confirmOutSaveBtn').addEventListener('click', () => {
+          const doneRec = finalizeVehicleOut(
+            outConfirmSession.recId,
+            outConfirmSession.outTs,
+            outConfirmSession.outPhoto,
+            outConfirmSession.payMode
+          );
+          if (!doneRec) return;
+          document.getElementById('confirmOutModal').classList.add('hidden');
+          resetCameraToIdle();
+          showToast(`OUT Done ✓ ${doneRec.vehNumber} — ₹${doneRec.amount} (${doneRec.payMode})`);
+          openReceiptModal(doneRec.id);
+        });
+
         document.getElementById('demoScanBtn').addEventListener('click', () => {
           const parked = state.records.filter((r) => r.status === 'IN');
           if (parked.length >= 3) {
@@ -2448,23 +2884,16 @@
         });
 
         document.getElementById('aoConfirmOutBtn').addEventListener('click', () => {
-          const rec = state.records.find((r) => r.id === state.currentOutMatchId);
-          if (!rec) return;
-          const outTs = state.currentOutTs || Date.now();
-          const calc = calculateParkingCharge(rec.inTime, outTs);
-          rec.outTime = outTs;
-          rec.outPhoto = state.currentPhoto;
-          rec.status = 'OUT';
-          rec.amount = calc.amount;
-          rec.slabKey = calc.slabKey;
-          rec.slabLabel = calc.slabLabel;
-          rec.payMode = state.currentOutPayMode;
-          const doneId = rec.id;
-          saveState();
+          const doneRec = finalizeVehicleOut(
+            state.currentOutMatchId,
+            state.currentOutTs,
+            state.currentPhoto,
+            state.currentOutPayMode
+          );
+          if (!doneRec) return;
           resetCameraToIdle();
-          renderAll();
-          showToast(`OUT Done ✓ ${rec.vehNumber} — ₹${calc.amount} (${rec.payMode})`);
-          openReceiptModal(doneId);
+          showToast(`OUT Done ✓ ${doneRec.vehNumber} — ₹${doneRec.amount} (${doneRec.payMode})`);
+          openReceiptModal(doneRec.id);
         });
 
         // Parked Tab Controls
